@@ -110,7 +110,11 @@ class Meta {
 					$can_use_dynamic_feature_display
 					&& $pod_rest_enabled
 					&& $post_type_has_custom_fields
-					&& filter_var( $pod->get_arg( 'read_all', false ), FILTER_VALIDATE_BOOLEAN )
+					&& pods_is_truthy( $pod->get_arg( 'read_all', false ) )
+					&& (
+						! pods_is_truthy( $pod->get_arg( 'read_all_access', false ) )
+						|| is_user_logged_in()
+					)
 				);
 
 				// Revision pod config.

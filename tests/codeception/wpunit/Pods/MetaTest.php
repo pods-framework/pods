@@ -61,24 +61,33 @@ class MetaTest extends Pods_UnitTestCase {
 			'name' => $this->pod_name,
 		) );
 
-		$params = array(
+		$group_id = $api->save_group( array(
 			'pod_id' => $this->pod_id,
-			'name'   => 'number1',
-			'type'   => 'number',
+			'name'   => 'test_meta_group',
+			'label'  => 'Test Meta Group',
+		) );
+
+		$params = array(
+			'pod_id'   => $this->pod_id,
+			'group_id' => $group_id,
+			'name'     => 'number1',
+			'type'     => 'number',
 		);
 
 		$api->save_field( $params );
 
 		$params = array(
-			'pod_id' => $this->pod_id,
-			'name'   => 'number2',
-			'type'   => 'number',
+			'pod_id'   => $this->pod_id,
+			'group_id' => $group_id,
+			'name'     => 'number2',
+			'type'     => 'number',
 		);
 
 		$api->save_field( $params );
 
 		$params = array(
 			'pod_id'           => $this->pod_id,
+			'group_id'         => $group_id,
 			'name'             => 'related_field',
 			'type'             => 'pick',
 			'pick_object'      => 'post_type',
@@ -94,6 +103,22 @@ class MetaTest extends Pods_UnitTestCase {
 				'name'          => $this->pod_name2,
 				'create_extend' => 'extend',
 			] );
+
+			$params = array(
+				'pod_id' => $this->pod_id2,
+				'name'   => 'number1',
+				'type'   => 'number',
+			);
+
+			$api->save_field( $params );
+
+			$params = array(
+				'pod_id' => $this->pod_id2,
+				'name'   => 'number2',
+				'type'   => 'number',
+			);
+
+			$api->save_field( $params );
 		} catch ( \Exception $exception ) {
 			// Do nothing.
 		}
@@ -123,6 +148,7 @@ class MetaTest extends Pods_UnitTestCase {
 		$this->pod2 = null;
 
 		$GLOBALS['current_user'] = null;
+		$_POST = [];
 
 		pods_no_conflict_off( 'all' );
 		parent::tearDown();
@@ -157,8 +183,6 @@ class MetaTest extends Pods_UnitTestCase {
 	 * @covers PodsMeta::save_post
 	 */
 	public function test_save_post_create() {
-		$_POST['pods_meta'] = wp_create_nonce( 'pods_meta_post' );
-
 		pods_no_conflict_on( 'post' );
 
 		wp_insert_post( array(
@@ -174,6 +198,11 @@ class MetaTest extends Pods_UnitTestCase {
 		$this->assertArrayNotHasKey( 'pods_api_post_edit_pod_item', self::$hooked );
 
 		$this->_reset_hooks();
+
+		$this->_setup_nonce_fields( $this->pod_name, 0, [
+			'number1',
+			'number2',
+		] );
 
 		$_POST['number1'] = 123;
 		$_POST['number2'] = 456;
@@ -193,8 +222,6 @@ class MetaTest extends Pods_UnitTestCase {
 	 * @covers PodsMeta::save_post
 	 */
 	public function test_save_post_edit() {
-		$_POST['pods_meta'] = wp_create_nonce( 'pods_meta_post' );
-
 		pods_no_conflict_on( 'post' );
 
 		$post_id = wp_insert_post( array(
@@ -210,6 +237,11 @@ class MetaTest extends Pods_UnitTestCase {
 		$this->assertArrayNotHasKey( 'pods_api_post_edit_pod_item', self::$hooked );
 
 		$this->_reset_hooks();
+
+		$this->_setup_nonce_fields( $this->pod_name, $post_id, [
+			'number1',
+			'number2',
+		] );
 
 		$_POST['number1'] = 123;
 		$_POST['number2'] = 456;
@@ -228,8 +260,6 @@ class MetaTest extends Pods_UnitTestCase {
 	 * @covers PodsMeta::save_user
 	 */
 	public function test_save_user_create() {
-		$_POST['pods_meta'] = wp_create_nonce( 'pods_meta_user' );
-
 		pods_no_conflict_on( 'user' );
 
 		wp_insert_user( array(
@@ -246,6 +276,14 @@ class MetaTest extends Pods_UnitTestCase {
 
 		$this->_reset_hooks();
 
+		$this->_setup_nonce_fields( 'user', 0, [
+			'number1',
+			'number2',
+		] );
+
+		$_POST['number1'] = 123;
+		$_POST['number2'] = 456;
+
 		wp_insert_user( array(
 			'user_login' => '2' . wp_generate_password( 10, false ),
 			'user_email' => '2' . wp_generate_password( 10, false ) . '@example.com',
@@ -261,8 +299,6 @@ class MetaTest extends Pods_UnitTestCase {
 	 * @covers PodsMeta::save_user
 	 */
 	public function test_save_user_edit() {
-		$_POST['pods_meta'] = wp_create_nonce( 'pods_meta_user' );
-
 		pods_no_conflict_on( 'user' );
 
 		$user_id = wp_insert_user( array(
@@ -278,6 +314,14 @@ class MetaTest extends Pods_UnitTestCase {
 		$this->assertArrayNotHasKey( 'pods_api_post_edit_pod_item', self::$hooked );
 
 		$this->_reset_hooks();
+
+		$this->_setup_nonce_fields( 'user', $user_id, [
+			'number1',
+			'number2',
+		] );
+
+		$_POST['number1'] = 123;
+		$_POST['number2'] = 456;
 
 		wp_update_user( array(
 			'ID'         => $user_id,
@@ -299,14 +343,14 @@ class MetaTest extends Pods_UnitTestCase {
 	/**
 	 * Reset hook info
 	 */
-	public function _reset_hooks() {
+	protected function _reset_hooks() {
 		self::$hooked = array();
 	}
 
 	/**
 	 * Add save hook actions
 	 */
-	public function _add_save_actions() {
+	protected function _add_save_actions() {
 		add_action( 'pods_api_post_save_pod_item', array( $this, '_track_hook' ), 10, 3 );
 		add_action( 'pods_api_post_create_pod_item', array( $this, '_track_hook' ), 10, 3 );
 		add_action( 'pods_api_post_edit_pod_item', array( $this, '_track_hook' ), 10, 3 );
@@ -315,10 +359,25 @@ class MetaTest extends Pods_UnitTestCase {
 	/**
 	 * Remove save hook actions
 	 */
-	public function _remove_save_actions() {
+	protected function _remove_save_actions() {
 		remove_action( 'pods_api_post_save_pod_item', array( $this, '_track_hook' ) );
 		remove_action( 'pods_api_post_create_pod_item', array( $this, '_track_hook' ) );
 		remove_action( 'pods_api_post_edit_pod_item', array( $this, '_track_hook' ) );
+	}
+
+	protected function _setup_nonce_fields( $pod_name, $id, $fields ) {
+		$nonce_field_names = pods_access_form_field_names( 'meta', $pod_name === 'user' ? null : 'test_meta_group' );
+
+		$nonce_fields = pods_access_get_nonce_fields(
+			$pod_name,
+			(int) $id,
+			$fields,
+			$nonce_field_names
+		);
+
+		foreach ( $nonce_fields as $field_name => $field_value ) {
+			$_POST[ $field_name ] = $field_value;
+		}
 	}
 
 }

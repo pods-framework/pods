@@ -5,7 +5,7 @@
  * @package lucatume\DI52
  *
  * @license GPL-3.0
- * Modified by Scott Kingsley Clark on 24-February-2026 using Strauss.
+ * Modified by Scott Kingsley Clark on 04-October-2026 using Strauss.
  * @see https://github.com/BrianHenryIE/strauss
  */
 
@@ -191,7 +191,7 @@ class Container implements ArrayAccess, ContainerInterface
      * @param string|class-string<T> $offset Identifier of the entry to look for.
      *
      * @return T|mixed The value for the offset.
-     * @phpstan-return ($offset is class-string ? T : mixed)
+     * @phpstan-return ($offset is class-string<T> ? T : mixed)
      *
      * @throws ContainerException Error while retrieving the entry.
      * @throws NotFoundException  No entry was found for **this** identifier.
@@ -210,7 +210,7 @@ class Container implements ArrayAccess, ContainerInterface
      * @param  string|class-string<T>  $id  A fully qualified class or interface name or an already built object.
      *
      * @return T|mixed The entry for an id.
-     * @phpstan-return ($id is class-string ? T : mixed)
+     * @phpstan-return ($id is class-string<T> ? T : mixed)
      *
      * @throws ContainerException Error while retrieving the entry.
      */
@@ -261,7 +261,7 @@ class Container implements ArrayAccess, ContainerInterface
      * @param string|class-string<T> $id A fully qualified class or interface name or an already built object.
      *
      * @return T|mixed
-     * @phpstan-return ($id is class-string ? T : mixed)
+     * @phpstan-return ($id is class-string<T> ? T : mixed)
      *
      * @throws ContainerException If the target of the make is not bound and is not a valid,
      *                                              concrete, class name or there's any issue making the target.
@@ -540,6 +540,29 @@ class Container implements ArrayAccess, ContainerInterface
             throw new NotFoundException("Class {$implementation} does not exist.");
         }
         $this->resolver->bind($id, $this->builders->getBuilder($id, $implementation, $afterBuildMethods));
+    }
+
+    /**
+     * Adds a list of implementations to a binding, preserving previous bindings
+     * for the same $id.
+     *
+     * @param string|class-string $id             A class or interface fully qualified name or a string slug.
+     * @param mixed               $implementation The implementations to be added to the alias; can
+     *                                            be a class name, an object or a closure, but should resolve to an
+     *                                            array!
+     *
+     * @return void The method does not return any value.
+     *
+     * @throws ContainerException If there's an issue while trying to bind the implementation.
+     */
+    public function mergeArrayVar($id, $implementation)
+    {
+        // An array contribution is always data: wrap it as-is so a `[Class, 'method']`
+        // pair is not mistaken for a callable by the builder factory.
+        $builder = is_array($implementation)
+            ? new ValueBuilder($implementation)
+            : $this->builders->getBuilder($id, $implementation);
+        $this->resolver->merge($id, $builder);
     }
 
     /**

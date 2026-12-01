@@ -8,19 +8,19 @@ These are the versions we support security updates for. If a problem is found in
 * The most recent 2 previous major releases are always supported
 * Any version that has 10% or more usage at https://wordpress.org/plugins/pods/advanced/ that is not marked as EOL below
 
-The list below may become outdated over time but the above criteria will always apply. The list will be updated as often as needed.
+The list below may become outdated over time but the above criteria will usually apply until it becomes unfeasible. The list will be updated as often as needed.
 
-| Version  | Supported          | EOL Date   |
+| Version  | Security Support          | EOL Date   |
 | -------  | ------------------ | ---------- | 
-| Current  | :white_check_mark: |            |
-| 3.2.x    | :white_check_mark: | 2026-12-31 |
-| 3.1.x    | :white_check_mark: | 2026-12-31 |
-| 3.0.x    | :white_check_mark: | 2025-12-31 |
-| 2.9.x    | :white_check_mark: | 2025-12-31 |
-| 2.8.x    | :x:                | 2024-12-31 |
-| 2.7.x    | :x:                | 2024-12-31 |
-| >=2.6.x  | :x:                |            |
-| 1.x      | :x:                |            |
+| 3.3.x  | :white_check_mark: | N/A        |
+| 3.2.x    | :white_check_mark: (only critical fixes) | 2028-12-31 |
+| 3.1.x    | :white_check_mark: (only critical fixes) | 2027-12-31 |
+| 3.0.x    | :white_check_mark: (only critical fixes) | 2027-12-31 |
+| 2.9.x    | :white_check_mark: (only critical fixes) | 2026-12-31 |
+| 2.8.x    | :x:                | 2026-12-31 |
+| 2.7.x    | :x:                | 2026-12-31 |
+| >=2.6.x  | :x:                | :x:        |
+| 1.x      | :x:                | :x:        |
 
 ## Reporting a Vulnerability
 

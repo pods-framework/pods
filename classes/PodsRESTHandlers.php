@@ -112,131 +112,164 @@ class PodsRESTHandlers {
 
 		$pod = self::get_pods_object( $pod_name, $id );
 
+		if (
+			! $pod
+			|| ! PodsRESTFields::field_allowed_to_extend( $field_name, $pod, 'read' )
+			|| ! PodsRESTFields::can_access_field( $id, $field_name, $pod, 'read' )
+		) {
+			return false;
+		}
+
 		$value = false;
 
-		if ( $pod && PodsRESTFields::field_allowed_to_extend( $field_name, $pod, 'read' ) ) {
-			$field_mode = pods_v( 'rest_api_field_mode', $pod->pod_data, 'value', true );
+		$field_mode = pods_v( 'rest_api_field_mode', $pod->pod_data, 'value', true );
 
-			// Only deal with raw values if not in rendered field mode.
-			if ( 'rendered' !== $field_mode ) {
-				$params = null;
+		// Only deal with raw values if not in rendered field mode.
+		if ( 'rendered' !== $field_mode ) {
+			$params = null;
 
-				$field_data = $pod->fields( $field_name );
+			$field_data = $pod->fields( $field_name );
 
-				if ( 'pick' === pods_v( 'type', $field_data ) ) {
-					$output_type = pods_v( 'rest_pick_response', $field_data, 'array' );
+			if ( 'pick' === pods_v( 'type', $field_data ) ) {
+				$output_type = pods_v( 'rest_pick_response', $field_data, 'id' );
 
-					/**
-					 * What output type to use for a related field REST response.
-					 *
-					 * @since 2.7.0
-					 *
-					 * @param string                 $output_type The pick response output type.
-					 * @param string                 $field_name  The name of the field
-					 * @param array                  $field_data  The field data
-					 * @param object|Pods            $pod         The Pods object for Pod relationship is from.
-					 * @param int                    $id          Current item ID
-					 * @param object|WP_REST_Request $request     Current request object.
-					 */
-					$output_type = apply_filters( 'pods_rest_api_output_type_for_relationship_response', $output_type, $field_name, $field_data, $pod, $id, $request );
+				/**
+				 * What output type to use for a related field REST response.
+				 *
+				 * @since 2.7.0
+				 *
+				 * @param string                 $output_type The pick response output type.
+				 * @param string                 $field_name  The name of the field
+				 * @param array                  $field_data  The field data
+				 * @param object|Pods            $pod         The Pods object for Pod relationship is from.
+				 * @param int                    $id          Current item ID
+				 * @param object|WP_REST_Request $request     Current request object.
+				 */
+				$output_type = apply_filters( 'pods_rest_api_output_type_for_relationship_response', $output_type, $field_name, $field_data, $pod, $id, $request );
 
-					if ( 'custom' === $output_type ) {
-						// Support custom selectors for the response.
-						$custom_selector = pods_v( 'rest_pick_custom', $field_data, $field_name );
+				if ( 'custom' === $output_type ) {
+					// Support custom selectors for the response.
+					$custom_selector = pods_v( 'rest_pick_custom', $field_data, $field_name );
 
-						if ( ! empty( $custom_selector ) ) {
-							$field_name = $custom_selector;
+					if ( ! empty( $custom_selector ) ) {
+						$field_name = $custom_selector;
+					}
+				} elseif ( 'array' === $output_type ) {
+					// Support fully fleshed out data for the response.
+					$related_pod_items = $pod->field( $field_name, array( 'output' => 'pod' ) );
+
+					if ( $related_pod_items ) {
+						$related_fields = false;
+						$items  = array();
+						$depth  = (int) pods_v( 'rest_pick_depth', $field_data, 2 );
+
+						if ( ! is_array( $related_pod_items ) ) {
+							$related_pod_items = array( $related_pod_items );
 						}
-					} elseif ( 'array' === $output_type ) {
-						// Support fully fleshed out data for the response.
-						$related_pod_items = $pod->field( $field_name, array( 'output' => 'pod' ) );
 
-						if ( $related_pod_items ) {
-							$fields = false;
-							$items  = array();
-							$depth  = (int) pods_v( 'rest_pick_depth', $field_data, 2 );
+						/**
+						 * @var $related_pod Pods
+						 */
+						foreach ( $related_pod_items as $related_pod ) {
+							if ( ! is_object( $related_pod ) || ! $related_pod instanceof Pods ) {
+								$items = $related_pod_items;
 
-							if ( ! is_array( $related_pod_items ) ) {
-								$related_pod_items = array( $related_pod_items );
+								break;
 							}
 
-							/**
-							 * @var $related_pod Pods
-							 */
-							foreach ( $related_pod_items as $related_pod ) {
-								if ( ! is_object( $related_pod ) || ! $related_pod instanceof Pods ) {
-									$items = $related_pod_items;
-
-									break;
-								}
-
-								if ( false === $fields ) {
-									$fields = pods_config_get_all_fields( $related_pod );
-									$fields = array_keys( $fields );
-
-									/**
-									 * What fields to show in a related field REST response.
-									 *
-									 * @since 0.0.1
-									 *
-									 * @param array                  $fields      The fields to show
-									 * @param string                 $field_name  The name of the field
-									 * @param object|Pods            $pod         The Pods object for Pod relationship is from.
-									 * @param object|Pods            $related_pod The Pods object for Pod relationship is to.
-									 * @param int                    $id          Current item ID
-									 * @param object|WP_REST_Request $request     Current request object.
-									 */
-									$fields = apply_filters( 'pods_rest_api_fields_for_relationship_response', $fields, $field_name, $pod, $related_pod, $id, $request );
-								}//end if
+							if ( false === $related_fields ) {
+								$related_fields = pods_config_get_all_fields( $related_pod );
+								$related_fields = array_keys( $related_fields );
 
 								/**
-								 * What depth to use for a related field REST response.
+								 * What fields to show in a related field REST response.
 								 *
 								 * @since 0.0.1
 								 *
-								 * @param int                    $depth      The depth number to limit to.
+								 * @param array                  $related_fields      The fields to show
 								 * @param string                 $field_name  The name of the field
 								 * @param object|Pods            $pod         The Pods object for Pod relationship is from.
 								 * @param object|Pods            $related_pod The Pods object for Pod relationship is to.
 								 * @param int                    $id          Current item ID
 								 * @param object|WP_REST_Request $request     Current request object.
 								 */
-								$related_depth = (int) apply_filters( 'pods_rest_api_depth_for_relationship_response', $depth, $field_name, $pod, $related_pod, $id, $request );
+								$related_fields = apply_filters( 'pods_rest_api_fields_for_relationship_response', $related_fields, $field_name, $pod, $related_pod, $id, $request );
+							}//end if
 
-								$params = array(
-									'fields'  => $fields,
-									'depth'   => $related_depth,
-									'context' => 'rest',
-								);
+							/**
+							 * What depth to use for a related field REST response.
+							 *
+							 * @since 0.0.1
+							 *
+							 * @param int                    $depth      The depth number to limit to.
+							 * @param string                 $field_name  The name of the field
+							 * @param object|Pods            $pod         The Pods object for Pod relationship is from.
+							 * @param object|Pods            $related_pod The Pods object for Pod relationship is to.
+							 * @param int                    $id          Current item ID
+							 * @param object|WP_REST_Request $request     Current request object.
+							 */
+							$related_depth = (int) apply_filters( 'pods_rest_api_depth_for_relationship_response', $depth, $field_name, $pod, $related_pod, $id, $request );
 
-								$items[] = $related_pod->export( $params );
-							}//end foreach
+							$params = array(
+								'fields'  => [],
+								'depth'   => $related_depth,
+								'context' => 'rest',
+							);
 
-							$value = $items;
-						}//end if
+							// Build related fields based on access checks.
+							foreach ( $related_fields as $related_field ) {
+								// Check permissions for the related item.
+								if (
+									! PodsRESTFields::field_allowed_to_extend( $related_field, $related_pod, 'read' )
+									|| ! PodsRESTFields::can_access_field( $related_pod->id(), $related_field, $related_pod )
+								) {
+									continue;
+								}
+
+								$params['fields'][] = $related_field;
+							}
+
+							// No fields to export, so skip this item.
+							if ( empty( $params['fields'] ) ) {
+								continue;
+							}
+
+							$exported = $related_pod->export( $params );
+
+							// Drop keys reintroduced after access checks.
+							$exported = PodsRESTFields::scrub_export_data( $exported, $related_pod->id(), $related_pod );
+
+							if ( empty( $exported ) ) {
+								continue;
+							}
+
+							$items[] = $exported;
+						}//end foreach
+
+						$value = $items;
 					}//end if
-
-					$params = array(
-						'output' => $output_type,
-					);
 				}//end if
 
-				// If no value set yet, get normal field value
-				if ( ! $value && ! is_array( $value ) ) {
-					$value = $pod->field( $field_name, $params );
-				}
-			}
+				$params = array(
+					'output' => $output_type,
+				);
+			}//end if
 
-			// Handle other field modes.
-			if ( 'value_and_render' === $field_mode ) {
-				$value = [
-					'value'    => $value,
-					'rendered' => $pod->display( $field_name ),
-				];
-			} elseif ( 'render' === $field_mode ) {
-				$value = $pod->display( $field_name );
+			// If no value set yet, get normal field value
+			if ( ! $value && ! is_array( $value ) ) {
+				$value = $pod->field( $field_name, $params );
 			}
-		}//end if
+		}
+
+		// Handle other field modes.
+		if ( 'value_and_render' === $field_mode ) {
+			$value = [
+				'value'    => $value,
+				'rendered' => $pod->display( $field_name ),
+			];
+		} elseif ( 'render' === $field_mode ) {
+			$value = $pod->display( $field_name );
+		}
 
 		return $value;
 
@@ -291,7 +324,11 @@ class PodsRESTHandlers {
 
 			$params = array(
 				'is_new_item' => $creating,
+				'from'        => 'process_form_rest_api',
 			);
+
+			$is_user_pod = ( 'user' === $pod_name || ( $pod->pod_data && 'user' === pods_v( 'type', $pod->pod_data ) ) );
+			$privileged_user_fields = pods_access_user_privileged_field_names();
 
 			foreach ( $fields as $field_name => $field ) {
 				if ( empty( $wp_rest_additional_fields[ $type ][ $field_name ]['pods_update'] ) ) {
@@ -300,12 +337,22 @@ class PodsRESTHandlers {
 					continue;
 				} elseif ( ! PodsRESTFields::field_allowed_to_extend( $field_name, $pod, 'write' ) ) {
 					continue;
+				} elseif ( ! PodsRESTFields::can_access_field( $creating ? null : $id, $field_name, $pod, 'write' ) ) {
+					continue;
+				} elseif (
+					$is_user_pod
+					&& in_array( $field_name, $privileged_user_fields, true )
+					&& ! current_user_can( 'edit_users' )
+				) {
+					continue;
 				}
 
 				$save_fields[ $field_name ] = $request[ $field_name ];
 			}
 
 			if ( ! empty( $save_fields ) || $creating ) {
+				$params['submitted_fields'] = array_keys( $save_fields );
+
 				$pod->save( $save_fields, null, null, $params );
 			}
 		}//end if

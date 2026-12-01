@@ -400,10 +400,34 @@ class MappingTest extends Pods_UnitTestCase {
 		$this->assertEquals( $_POST['some-value3'], pods_data_field( $pod, '_context.post.some-value3.raw' ) );
 		$this->assertEquals( $_POST['some-value3'], pods_data_field( null, '_context.post.some-value3.raw' ) );
 
-		// Test prefix.
+		// Option and site-option contexts are not supported by default.
+		update_option( 'pods_test_context_option', 'secret-option-value' );
+		update_site_option( 'pods_test_context_site_option', 'secret-site-option-value' );
+
+		$this->assertNull( $pod->field( '_context.option.pods_test_context_option' ) );
+		$this->assertNull( $pod->field( '_context.site-option.pods_test_context_site_option' ) );
+
+		add_filter( 'pods_map_field_values_context_info_allow_options', '__return_true' );
+
+		$this->assertEquals( 'secret-option-value', $pod->field( '_context.option.pods_test_context_option' ) );
+		$this->assertEquals( 'secret-site-option-value', $pod->field( '_context.site-option.pods_test_context_site_option' ) );
+
+		remove_filter( 'pods_map_field_values_context_info_allow_options', '__return_true' );
+
+		// Prefix requires manage_options.
 		global $wpdb;
 
+		$admin_id = $this->factory()->user->create( [ 'role' => 'administrator' ] );
+		wp_set_current_user( $admin_id );
+
 		$this->assertEquals( $wpdb->prefix, $pod->field( '_context.prefix' ) );
+
+		$contributor_id = $this->factory()->user->create( [ 'role' => 'contributor' ] );
+		wp_set_current_user( $contributor_id );
+
+		$this->assertNull( $pod->field( '_context.prefix' ) );
+
+		wp_set_current_user( 0 );
 	}
 
 	/**

@@ -291,6 +291,7 @@ class Form extends Base {
 
 		pods_set_render_is_in_block( false );
 
-		return $content;
+		// Encode shortcode-like tags without altering JSON brackets used by DFV.
+		return pods_escape_shortcodes_in_html( $content );
 	}
 }

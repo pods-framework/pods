@@ -117,6 +117,24 @@ class PodsField_Password extends PodsField {
 	/**
 	 * {@inheritdoc}
 	 */
+	public function display( $value = null, $name = null, $options = null, $pod = null, $id = null ) {
+		/*
+		 * Never run maybe_sanitize_output() / wp_kses_post() on passwords — that mutates
+		 * valid secrets. Mask instead so magic tags and other display sinks do not echo cleartext.
+		 */
+		return pods_access_bleep_text( $value );
+	}
+
+	/**
+	 * {@inheritdoc}
+	 */
+	public function ui( $id, $value, $name = null, $options = null, $fields = null, $pod = null ) {
+		return $this->display( $value, $name, $options, $pod, $id );
+	}
+
+	/**
+	 * {@inheritdoc}
+	 */
 	public function validate( $value, $name = null, $options = null, $fields = null, $pod = null, $id = null, $params = null ) {
 		$validate = parent::validate( $value, $name, $options, $fields, $pod, $id, $params );
 
@@ -149,7 +167,12 @@ class PodsField_Password extends PodsField {
 	 * {@inheritdoc}
 	 */
 	public function pre_save( $value, $id = null, $name = null, $options = null, $fields = null, $pod = null, $params = null ) {
+		$options = $this->normalize_options( $options );
 
+		/*
+		 * Do not strip HTML/shortcodes/whitespace — passwords may legitimately contain
+		 * characters that look like markup. Length is the only save-time constraint.
+		 */
 		$length = (int) pods_v( static::$type . '_max_length', $options, 255 );
 
 		if ( 0 < $length && $length < pods_mb_strlen( $value ) ) {

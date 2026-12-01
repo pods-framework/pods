@@ -378,8 +378,12 @@ class PodsField_DateTime extends PodsField {
 			if ( false === $check ) {
 				$label = pods_v( 'label', $options, ucwords( str_replace( '_', ' ', $name ) ) );
 
-				// Translators: %1$s is the field label and %2$s is the input value.
-				$errors[] = sprintf( esc_html__( '%1$s was not provided in a recognizable format: "%2$s"', 'pods' ), $label, $value );
+				$errors[] = sprintf(
+					// translators: %1$s is the field label and %2$s is the input value.
+					esc_html__( '%1$s was not provided in a recognizable format: "%2$s"', 'pods' ),
+					esc_html( $label ),
+					pods_escape_shortcode_brackets( esc_html( $value ) )
+				);
 			}
 		}
 
@@ -394,6 +398,7 @@ class PodsField_DateTime extends PodsField {
 	 * {@inheritdoc}
 	 */
 	public function pre_save( $value, $id = null, $name = null, $options = null, $fields = null, $pod = null, $params = null ) {
+		$options = $this->normalize_options( $options );
 
 		// Value should always be passed as storage format since 2.7.15.
 		$format = static::$storage_format;
@@ -404,7 +409,7 @@ class PodsField_DateTime extends PodsField {
 				$format = $this->format_display( $options, false );
 			}
 			$value = $this->convert_date( $value, static::$storage_format, $format );
-		} elseif ( pods_v( static::$type . '_allow_empty', $options, 1 ) ) {
+		} elseif ( 1 === (int) pods_v( static::$type . '_allow_empty', $options ) ) {
 			$value = static::$empty_value;
 		} else {
 			$value = date_i18n( static::$storage_format );
@@ -417,10 +422,11 @@ class PodsField_DateTime extends PodsField {
 	 * {@inheritdoc}
 	 */
 	public function ui( $id, $value, $name = null, $options = null, $fields = null, $pod = null ) {
+		$options = $this->normalize_options( $options );
 
 		$value = $this->display( $value, $name, $options, $pod, $id );
 
-		if ( $this->is_empty( $value ) && pods_v( static::$type . '_allow_empty', $options, 1 ) ) {
+		if ( $this->is_empty( $value ) && 1 === (int) pods_v( static::$type . '_allow_empty', $options ) ) {
 			$value = false;
 		}
 
@@ -438,7 +444,12 @@ class PodsField_DateTime extends PodsField {
 	 * @since 2.7.0
 	 */
 	public function format_value_display( $value, $options, $js = false ) {
-
+		/*
+		 * Do not call normalize_options() here. options() defaults for date_format /
+		 * datetime_format (mdy) differ from format_date()'s historical runtime fallback
+		 * (ymd_dash). Filling UI defaults would change display for object/legacy fields
+		 * that never stored an explicit format (e.g. comment_date).
+		 */
 		$format = $this->format_display( $options, $js );
 
 		if ( ! $this->is_empty( $value ) ) {
@@ -461,7 +472,7 @@ class PodsField_DateTime extends PodsField {
 			}
 
 			$value = date_i18n( $format, $timestamp );
-		} elseif ( ! pods_v( static::$type . '_allow_empty', $options, 1 ) ) {
+		} elseif ( 0 === (int) pods_v( static::$type . '_allow_empty', $options, 1 ) ) {
 			$value = date_i18n( $format );
 		} else {
 			$value = '';

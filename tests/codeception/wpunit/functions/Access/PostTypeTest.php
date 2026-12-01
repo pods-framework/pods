@@ -758,8 +758,13 @@ class PostTypeTest extends Pods_UnitTestCase {
 			)
 		);
 
+		/*
+		 * Registered post types expose the full mapped capability set (read, add, edit,
+		 * delete, plus read_private / edit_others / delete_others / delete_published /
+		 * delete_private) — the same count as core "post".
+		 */
 		$this->assertEquals(
-			4,
+			9,
 			substr_count(
 				pods_access_get_capabilities_preview( 'post_type', $this->public_pod_name ),
 				'<li>'
@@ -767,7 +772,7 @@ class PostTypeTest extends Pods_UnitTestCase {
 		);
 
 		$this->assertEquals(
-			4,
+			9,
 			substr_count(
 				pods_access_get_capabilities_preview( 'post_type', $this->non_public_pod_name ),
 				'<li>'

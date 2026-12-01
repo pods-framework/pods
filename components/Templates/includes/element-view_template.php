@@ -20,13 +20,8 @@ $pods_output = '';
 if ( isset( $content ) && is_string( $content ) ) {
 	$has_php = false !== strpos( $content, '<?' );
 
-	// WordPress will already call esc_textarea() if richedit is off, don't escape twice (see #3462)
-	if ( ! user_can_richedit() ) {
-		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
-		$pods_output = $content;
-	} else {
-		$pods_output = esc_textarea( $content );
-	}
+	// Escape for the custom metabox textarea (this CPT does not use wp_editor).
+	$pods_output = esc_textarea( $content );
 }
 ?>
 <?php if ( $has_php && pods_eval_show_errors() ) : ?>

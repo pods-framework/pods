@@ -13,7 +13,9 @@ parameters:
     - ui/front
     - init.php
   excludePaths:
-    - tests
+    analyse:
+      - tests
+      - vendor/vendor-prefixed
   scanDirectories:
     - vendor/vendor-prefixed
     - vendor/wordpress-plugin

@@ -262,6 +262,22 @@ class PodsInit {
 			define( 'PODS_TABLELESS', false );
 		}
 
+		if ( ! defined( 'PODS_DISABLE_FILE_BROWSER' ) ) {
+			define( 'PODS_DISABLE_FILE_BROWSER', false );
+		}
+
+		if ( ! defined( 'PODS_FILES_REQUIRE_LOGIN' ) ) {
+			define( 'PODS_FILES_REQUIRE_LOGIN', true );
+		}
+
+		if ( ! defined( 'PODS_DISABLE_FILE_UPLOAD' ) ) {
+			define( 'PODS_DISABLE_FILE_UPLOAD', false );
+		}
+
+		if ( ! defined( 'PODS_UPLOAD_REQUIRE_LOGIN' ) ) {
+			define( 'PODS_UPLOAD_REQUIRE_LOGIN', true );
+		}
+
 		if ( ! defined( 'PODS_STATS_TRACKING' ) || PODS_STATS_TRACKING ) {
 			$this->stats_tracking( PODS_FILE, 'pods' );
 		}
@@ -304,7 +320,7 @@ class PodsInit {
 			'plugins.php' !== $pagenow
 			&& 'update-core.php' !== $pagenow
 			&& 'update.php' !== $pagenow
-			&& ( ! defined( 'DOING_AJAX' ) || ! DOING_AJAX )
+			&& ( ! wp_doing_ajax() )
 			&& ! $is_pods_page
 			&& ! $doing_cron
 		) {
@@ -513,45 +529,6 @@ class PodsInit {
 
 		add_shortcode( 'pods', 'pods_shortcode' );
 		add_shortcode( 'pods-form', 'pods_shortcode_form' );
-
-		$security_settings = [
-			'pods_disable_file_browser'     => false,
-			'pods_files_require_login'      => true,
-			'pods_files_require_login_cap'  => '',
-			'pods_disable_file_upload'      => false,
-			'pods_upload_require_login'     => true,
-			'pods_upload_require_login_cap' => '',
-		];
-
-		foreach ( $security_settings as $security_setting => $setting ) {
-			if ( 0 === (int) $setting ) {
-				$setting = false;
-			} elseif ( 1 === (int) $setting ) {
-				$setting = true;
-			}
-
-			if ( in_array(
-				$security_setting, [
-				'pods_files_require_login',
-				'pods_upload_require_login',
-			], true
-			) ) {
-				if ( 0 < strlen( (string) $security_settings[ $security_setting . '_cap' ] ) ) {
-					$setting = (string) $security_settings[ $security_setting . '_cap' ];
-				}
-			} elseif ( in_array(
-				$security_setting, [
-				'pods_files_require_login_cap',
-				'pods_upload_require_login_cap',
-			], true
-			) ) {
-				continue;
-			}
-
-			if ( ! defined( strtoupper( $security_setting ) ) ) {
-				define( strtoupper( $security_setting ), $setting ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.VariableConstantNameFound
-			}
-		}//end foreach
 
 		$this->register_pods();
 

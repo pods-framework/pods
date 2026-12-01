@@ -148,7 +148,8 @@ class PodsField_OEmbed extends PodsField {
 	 * {@inheritdoc}
 	 */
 	public function display( $value = null, $name = null, $options = null, $pod = null, $id = null ) {
-		$value = $this->pre_save( $value, $id, $name, $options, null, $pod );
+		$options = $this->normalize_options( $options );
+		$value   = $this->pre_save( $value, $id, $name, $options, null, $pod );
 
 		$width  = (int) pods_v( static::$type . '_width', $options );
 		$height = (int) pods_v( static::$type . '_height', $options );
@@ -232,9 +233,8 @@ class PodsField_OEmbed extends PodsField {
 	 * {@inheritdoc}
 	 */
 	public function pre_save( $value, $id = null, $name = null, $options = null, $fields = null, $pod = null, $params = null ) {
-		$value = $this->strip_html( $value, $options );
-		$value = $this->strip_shortcodes( $value, $options );
-		$value = $this->trim_whitespace( $value, $options );
+		$options = $this->normalize_options( $options );
+		$value   = $this->strip_and_trim( $value, $options );
 
 		// Only allow ONE URL
 		if ( ! empty( $value ) ) {
@@ -264,10 +264,14 @@ class PodsField_OEmbed extends PodsField {
 	 * {@inheritdoc}
 	 */
 	public function strip_html( $value, $options = null ) {
+		$options = $this->normalize_options( $options );
 
 		if ( is_array( $value ) ) {
-			// @codingStandardsIgnoreLine
-			$value = @implode( ' ', $value );
+			foreach ( $value as $k => $v ) {
+				$value[ $k ] = $this->strip_html( $v, $options );
+			}
+
+			return $value;
 		}
 
 		$value = trim( $value );
@@ -276,13 +280,11 @@ class PodsField_OEmbed extends PodsField {
 			return $value;
 		}
 
-		// Strip HTML
-		$value = wp_strip_all_tags( $value );
-
-		// Strip shortcodes
-		$value = strip_shortcodes( $value );
-
-		return $value;
+		/*
+		 * oEmbed values are URLs; always strip all HTML tags.
+		 * Shortcodes are handled separately by strip_shortcodes / strip_and_trim.
+		 */
+		return wp_strip_all_tags( $value );
 	}
 
 	/**
@@ -502,13 +504,6 @@ class PodsField_OEmbed extends PodsField {
 				$name = $params['pods_field_oembed_name'];
 			}
 
-			if ( ! empty( $params['pods_field_oembed_value'] ) ) {
-				$value = $params['pods_field_oembed_value'];
-				$value = $this->strip_html( $value );
-				$value = $this->strip_shortcodes( $value );
-				$value = $this->trim_whitespace( $value );
-			}
-
 			if ( ! empty( $params['pods_field_oembed_options'] ) ) {
 				$options = $params['pods_field_oembed_options'];
 			}
@@ -519,6 +514,12 @@ class PodsField_OEmbed extends PodsField {
 			// Field options are stored here, if not, just stay with the full options array.
 			if ( ! empty( $options['options'] ) ) {
 				$options = $options['options'];
+			}
+
+			$options = $this->normalize_options( $options );
+
+			if ( ! empty( $params['pods_field_oembed_value'] ) ) {
+				$value = $this->strip_and_trim( $params['pods_field_oembed_value'], $options );
 			}
 
 			// Run display function to run oEmbed.

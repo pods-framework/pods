@@ -264,16 +264,6 @@ $GLOBALS['tribe_fallback_doing'] = 'plugins_loaded';
 
 require dirname( __DIR__, 2 ) . '/includes/compatibility.php';
 
-$callbacks = $GLOBALS['tribe_fallback_hooks']['plugins_loaded'][ PHP_INT_MAX ] ?? array();
-
-if ( array() === $callbacks ) {
-	tribe_fallback_fail( 'Fallback was not scheduled on plugins_loaded.' );
-}
-
-foreach ( $callbacks as $callback ) {
-	call_user_func( $callback );
-}
-
 $tribe_defined = function_exists( 'tribe' );
 
 switch ( $scenario ) {

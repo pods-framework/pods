@@ -27,10 +27,10 @@ function pods_compatibility_tribe_common_loaded() {
 /**
  * Whether this request is activating a plugin.
  *
- * The fallback is registered at the end of plugins_loaded, which is before
- * WordPress includes the plugin being activated. The activate_plugin action
- * and the WP_SANDBOX_SCRAPING constant are therefore not set yet on a normal
- * admin activation, so the request action and WP-CLI argv are checked too.
+ * The fallback is registered during plugins_loaded, which is before WordPress
+ * includes the plugin being activated. The activate_plugin action and the
+ * WP_SANDBOX_SCRAPING constant are therefore not set yet on a normal admin
+ * activation, so the request action and WP-CLI argv are checked too.
  *
  * @since 3.3.10
  *
@@ -86,12 +86,13 @@ function pods_compatibility_is_wp_cli_plugin_activation() {
 /**
  * Define tribe() for Pods 2.x add-ons when The Events Calendar has not claimed it.
  *
- * Runs at the end of plugins_loaded so an already-active Events Calendar can
- * define the real tribe() first. Admin, bulk, error-scrape, and WP-CLI
- * activations skip the fallback entirely so the plugin being included can
- * define tribe() itself. If this fallback is still in place and Tribe Common
- * is included later in the same request, calls are forwarded to
- * Tribe__Container instead of the Pods container.
+ * PodsInit includes this file during plugins_loaded at the default priority,
+ * which is after The Events Calendar's priority -2 callback. An already-active
+ * Events Calendar has therefore defined the real tribe() before this runs.
+ * Admin, bulk, error-scrape, and WP-CLI activations skip the fallback so the
+ * plugin being included can define tribe() itself. If this fallback is still
+ * in place and Tribe Common is included later in the same request, calls are
+ * forwarded to Tribe__Container instead of the Pods container.
  *
  * @since 3.3.10
  *
@@ -106,12 +107,11 @@ function pods_compatibility_define_tribe_fallback() {
 }
 
 /*
- * PodsInit::run() includes this file on plugins_loaded at the default priority.
- * Defer the fallback until every later plugins_loaded callback has run.
- * A direct call covers loads that happen after plugins_loaded has finished.
+ * Register immediately. This file is included from PodsInit::run() on
+ * plugins_loaded priority 10, after TEC's priority -2 callback. Defining the
+ * fallback here keeps it available to Pods 2.x add-ons that call tribe()
+ * later in plugins_loaded. A later plugins_loaded callback would hide it
+ * from those add-ons and would still run before WordPress includes a plugin
+ * that is being activated.
  */
-if ( did_action( 'plugins_loaded' ) && ! doing_action( 'plugins_loaded' ) ) {
-	pods_compatibility_define_tribe_fallback();
-} else {
-	add_action( 'plugins_loaded', 'pods_compatibility_define_tribe_fallback', PHP_INT_MAX );
-}
+pods_compatibility_define_tribe_fallback();

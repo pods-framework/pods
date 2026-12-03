@@ -1,0 +1,74 @@
+##
+# Checks that this plugin can be activated on upcoming versions of WordPress without fataling.
+#
+# Runs the same smoke test WordPress core runs against the most popular plugins in the directory
+# (tools/plugin-compatibility/test-plugins.sh in WordPress/wordpress-develop), but against the code in this
+# repository rather than the release on WordPress.org.
+#
+# To use it, save this file as .github/workflows/wordpress-compatibility.yml and set PLUGIN_SLUG below.
+#
+# References:
+# * https://make.wordpress.org/core/2026/12/03/testing-popular-plugins-against-new-versions-of-wordpress/#comment-49811
+# * https://gist.github.com/adamsilverstein/6344a232176eb459574ca24a1b825ab5
+##
+name: WordPress compatibility
+
+on:
+  pull_request:
+  # Nightly changes even when the plugin does not, so also run once a week.
+  schedule:
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  # The name of the plugin's directory in wp-content/plugins.
+  PLUGIN_SLUG: pods
+
+jobs:
+  smoke-test:
+    name: WordPress ${{ matrix.wp }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # Accepts "latest", "nightly", or a version number such as a beta or RC, eg. '7.2-RC4'.
+        wp: [ latest, nightly ]
+
+    steps:
+      # The script installs the plugin from <dir>/<slug>, so the checkout goes in a directory named for the slug.
+      - name: Check out the plugin
+        uses: actions/checkout@v7
+        with:
+          path: plugins/${{ env.PLUGIN_SLUG }}
+          persist-credentials: false
+
+      # If the plugin needs a build before it can run (composer install, npm run build), add that step here,
+      # with `working-directory: plugins/${{ env.PLUGIN_SLUG }}`.
+
+      - name: Check out the compatibility script
+        uses: actions/checkout@v7
+        with:
+          repository: WordPress/wordpress-develop
+          path: wordpress-develop
+          sparse-checkout: tools/plugin-compatibility
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      # The script starts its own database and PHP containers, so the runner only needs Docker.
+      #
+      # `--fixtures` is the option that installs from a local directory. Once
+      # https://github.com/WordPress/wordpress-develop/pull/16461 is committed, `--plugin-dir` is a clearer
+      # name for the same option.
+      - name: Activate and load the plugin
+        env:
+          WP_VERSION: ${{ matrix.wp }}
+        run: |
+          wordpress-develop/tools/plugin-compatibility/test-plugins.sh \
+            --wp-version="${WP_VERSION}" \
+            --fixtures="${GITHUB_WORKSPACE}/plugins" \
+            "${PLUGIN_SLUG}"

@@ -5,7 +5,7 @@ Tags: pods, custom post types, custom taxonomies, content types, custom fields, 
 Requires at least: 6.0
 Tested up to: 6.4
 Requires PHP: 7.2
-Stable tag: 3.0.10.5
+Stable tag: 3.0.10.6
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -180,6 +180,16 @@ Are you looking to translate your Pods and Fields themselves? You'll want to ena
 Pods really wouldn't be where it is without all the contributions from our [donors](https://friends.pods.io) and [code/support contributors](https://github.com/pods-framework/pods/graphs/contributors).
 
 == Changelog ==
+
+= 3.0.10.6 - December 17th, 2026 =
+
+This is a major security hardening release covering multiple areas of the plugin. We recommend updating as soon as possible.
+
+Additional releases with these security fixes have been backported to each major version of Pods from Pods 2.7 and above to make it easy to update.
+
+* Security: Forms > Harden form nonce action construction so form parameters cannot be repartitioned. (0xd4rk5id3 - EnvoraSec via Wordfence, @sc0ttkclark)
+* Security: Forms > Harden form processing and validate against non-scalars. (Naoya Takahashi (nakko), Khanh Nguyen via Patchstack, @sc0ttkclark)
+* Security: Relationships > Hardening improvements to relationship query fragment checks. (HyeonGyun Yim via Patchstack, @sc0ttkclark)
 
 = 3.0.10.5 - August 31st, 2026 =
 

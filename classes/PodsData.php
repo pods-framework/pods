@@ -328,12 +328,17 @@ class PodsData {
 			$this->search_mode = PODS_GLOBAL_POD_SEARCH_MODE;
 		}
 
-		if ( $this->pod_data && 'settings' === $this->pod_data['type'] ) {
-			$this->id = $this->pod_data['name'];
+		$maybe_id_to_use = null;
 
-			$this->fetch( $this->id );
-		} elseif ( null !== $id && ! is_array( $id ) && ! is_object( $id ) ) {
-			$this->id = $id;
+		if ( $this->pod_data && 'settings' === $this->pod_data['type'] ) {
+			$maybe_id_to_use = $this->pod_data['name'];
+		} elseif ( pods_is_valid_item_id( $id ) ) {
+			$maybe_id_to_use = $id;
+		}
+
+		// Validate the $maybe_id_to_use to ensure it's a string or integer to prevent potential security issues.
+		if ( $maybe_id_to_use ) {
+			$this->id = $maybe_id_to_use;
 
 			$this->fetch( $this->id );
 		}
@@ -683,6 +688,14 @@ class PodsData {
 
 			$fragment_info = ! empty( $params->fragment_info ) ? $params->fragment_info : [];
 
+			/*
+			 * Check fragments for callers that pass user-influenced SQL.
+			 */
+			$checked_from = [
+				'dynamic-embed',
+				'pick/get_object_data',
+			];
+
 			foreach ( $fragments_to_check as $fragment => $fragment_context ) {
 				if ( ! empty( $params->{$fragment} ) ) {
 					$sql_fragment = (array) $params->{$fragment};
@@ -695,7 +708,7 @@ class PodsData {
 						if (
 							! is_string( $sql_fragment_to_check )
 							|| empty( $params->from )
-							|| 'dynamic-embed' !== $params->from
+							|| ! in_array( $params->from, $checked_from, true )
 							|| pods_access_sql_fragment_is_allowed( $sql_fragment_to_check, $fragment_context, $fragment_info, $params )
 						) {
 							continue;

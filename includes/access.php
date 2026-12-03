@@ -2747,7 +2747,16 @@ function pods_access_form_nonce_action( $pod, $id, $submitted_fields, $uri_hash 
 
 	$field_hash = pods_access_form_field_hash( $submitted_fields );
 
-	return 'pods_form_' . (string) $pod . '_' . (string) $uid . '_' . (int) $id . '_' . (string) $uri_hash . '_' . (string) $field_hash;
+	// Hash structured components so segments cannot be repartitioned.
+	$action_payload = json_encode( [
+		(string) $pod,
+		(string) $uid,
+		(int) $id,
+		(string) $uri_hash,
+		(string) $field_hash,
+	] );
+
+	return 'pods_form_' . wp_hash( $action_payload, 'nonce' );
 }
 
 /**

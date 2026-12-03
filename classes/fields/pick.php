@@ -2606,6 +2606,29 @@ class PodsField_Pick extends PodsField {
 					$params['groupby'] = null;
 				}
 
+				/*
+				 * Limit custom clauses by setting:
+				 *
+				 * all (where/having/orderby/groupby)
+				 * simple (where/having/orderby)
+				 * or none
+				 */
+				if ( ! pods_can_use_dynamic_feature_sql_clauses( 'simple' ) ) {
+					if ( $params['where'] ) {
+						$params['where'] = '0=1';
+					}
+
+					if ( $params['having'] ) {
+						$params['having'] = '0=1';
+					}
+
+					$params['orderby'] = null;
+				}
+
+				if ( ! pods_can_use_dynamic_feature_sql_clauses( 'all' ) ) {
+					$params['groupby'] = null;
+				}
+
 				if ( null === $params['where'] ) {
 					$params['where'] = (array) $table_info['where_default'];
 				}
@@ -2616,10 +2639,30 @@ class PodsField_Pick extends PodsField {
 
 				if ( ! empty( $params['where'] ) && (array) $table_info['where_default'] !== $params['where'] ) {
 					$params['where'] = pods_evaluate_tags( $params['where'], true );
+
+					// Determine whether pick_where fragment after evaluation is allowed.
+					if ( $params['where'] && ! pods_access_sql_fragment_is_allowed( $params['where'], 'WHERE', $access_args, $access_params ) ) {
+						/*
+						 * Don't default to empty, default to a false check so it doesn't return unexpected data that wasn't intended.
+						 *
+						 * Returning no results is better than more results than intended for security purposes.
+						 */
+						$params['where'] = '0=1';
+					}
 				}
 
 				if ( ! empty( $params['having'] ) ) {
 					$params['having'] = pods_evaluate_tags( $params['having'], true );
+
+					// Determine whether pick_having fragment after evaluation is allowed.
+					if ( $params['having'] && ! pods_access_sql_fragment_is_allowed( $params['having'], 'HAVING', $access_args, $access_params ) ) {
+						/*
+						 * Don't default to empty, default to a false check so it doesn't return unexpected data that wasn't intended.
+						 *
+						 * Returning no results is better than more results than intended for security purposes.
+						 */
+						$params['having'] = '0=1';
+					}
 				}
 
 				if ( empty( $params['where'] ) || ( ! is_array( $params['where'] ) && '' === trim( $params['where'] ) ) ) {

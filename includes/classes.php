@@ -81,6 +81,7 @@ function pods_get_instance( $type = null, $id = null, $strict = null ) {
 		&& null !== $type
 		&& (
 			! $pod
+			|| is_wp_error( $pod )
 			|| ! $pod->valid()
 		)
 	) {

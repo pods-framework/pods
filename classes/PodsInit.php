@@ -2137,7 +2137,7 @@ class PodsInit {
 	 * Register widgets for Pods
 	 */
 	public function register_widgets() {
-		$widgets = [];
+		$widgets = array();
 
 		// Maybe register the display widgets.
 		if ( pods_can_use_dynamic_feature( 'display' ) ) {

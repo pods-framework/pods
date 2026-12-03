@@ -1661,7 +1661,7 @@ class PodsUI {
 				$use_nonce = false;
 
 				if ( is_array( $this->actions_custom[ $this->action ] ) ) {
-					$more_args = [];
+					$more_args = array();
 
 					if ( ! empty( $this->actions_custom[ $this->action ]['more_args'] ) ) {
 						$more_args = $this->actions_custom[ $this->action ]['more_args'];

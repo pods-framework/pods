@@ -317,7 +317,13 @@ class Pods implements Iterator {
 		$this->api                 = pods_api( $pod );
 		$this->api->display_errors =& $this->display_errors;
 
-		$this->data               = pods_data( $this->api, $id, false );
+		$maybe_id = null;
+
+		if ( $id && pods_is_valid_item_id( $id ) ) {
+			$maybe_id = $id;
+		}
+
+		$this->data               = pods_data( $this->api, $maybe_id, false );
 		PodsData::$display_errors =& $this->display_errors;
 
 		// Set up page variable.
@@ -3820,7 +3826,7 @@ class Pods implements Iterator {
 			 */
 			$code = apply_filters( "pods_templates_pre_template_{$template_name}", $code, $template_name, $this );
 
-			$info = $check_access ? pods_info_from_args( [ 'pods' => $this ] ) : [];
+			$info = $check_access ? pods_info_from_args( array( 'pods' => $this ) ) : array();
 
 			ob_start();
 
@@ -3993,27 +3999,27 @@ class Pods implements Iterator {
 		// Check if the current user has access to the object.
 		if ( ! empty( $params['check_access'] ) ) {
 			$dynamic_feature_unrestricted = pods_can_use_dynamic_feature_unrestricted(
-				[
+				array(
 					'pods' => $this,
-				],
+				),
 				'form',
 				$access_type
 			);
 
 			if (
 				! pods_current_user_can_access_object(
-					[
+					array(
 						'pods' => $this,
-					],
+					),
 					$access_type
 				)
 				&& ! $dynamic_feature_unrestricted
 			) {
 				// Stop display and only return the notice.
 				return pods_get_access_user_notice(
-					[
+					array(
 						'pods' => $this,
-					],
+					),
 					false,
 					esc_html__( 'You do not have access to this embedded form.', 'pods' )
 				) ?: '';
@@ -4023,9 +4029,9 @@ class Pods implements Iterator {
 			if ( ! $dynamic_feature_unrestricted && pods_is_admin() ) {
 				// Include the notice in the display output to let the admin know and continue the display.
 				$return .= pods_get_access_admin_notice(
-					[
+					array(
 						'pods' => $this,
-					]
+					)
 				) ?: '';
 			}
 		}

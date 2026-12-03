@@ -393,10 +393,10 @@ function pods_v( $var = null, $type = 'get', $default = null, $strict = false, $
 
 		if ( $params->source ) {
 			// Using keys for faster isset() checks instead of in_array().
-			$disallowed_types = [];
+			$disallowed_types = array();
 
 			if ( 'magic-tag' === $params->source ) {
-				$disallowed_types = [
+				$disallowed_types = array(
 					'server'              => false,
 					'session'             => false,
 					'global'              => false,
@@ -412,7 +412,7 @@ function pods_v( $var = null, $type = 'get', $default = null, $strict = false, $
 					'pods-site-transient' => false,
 					'pods-cache'          => false,
 					'pods-option-cache'   => false,
-				];
+				);
 			}
 
 			/**
@@ -1363,6 +1363,36 @@ function pods_create_slug( $orig, $strict = true ) {
 }
 
 /**
+ * Whether a value is a valid Pods item ID or slug for loading a single item.
+ *
+ * Accepts empty/no-item values used for add flows, non-negative integers, and
+ * strings that already match a strict pods_create_slug() result (digits and
+ * lowercase a-z / dashes only). Arrays, objects, and SQL-shaped strings are rejected.
+ *
+ * @since 3.3.9.3
+ *
+ * @param int|string|null $id          The item ID or slug to validate.
+ * @param bool            $allow_empty Whether to allow empty (default false).
+ *
+ * @return bool Whether the value is a valid item ID or slug.
+ */
+function pods_is_valid_item_id( $id, $allow_empty = false ) {
+	if ( null === $id || '' === $id || 0 === $id || '0' === $id ) {
+		return $allow_empty;
+	}
+
+	if ( is_int( $id ) ) {
+		return 0 <= (int) $id;
+	}
+
+	if ( ! is_string( $id ) ) {
+		return false;
+	}
+
+	return $id === pods_create_slug( $id );
+}
+
+/**
  * Build a unique slug
  *
  * @param string       $slug        The slug value
@@ -1888,9 +1918,9 @@ function pods_evaluate_tag( $tag, $args = array() ) {
 		$pods_v_type = $tag[0];
 	}
 
-	$value = pods_v( $pods_v_var, $pods_v_type, null, false, [
+	$value = pods_v( $pods_v_var, $pods_v_type, null, false, array(
 		'source' => 'magic-tag',
-	] );
+	) );
 
 	if ( $helper ) {
 		if ( ! $pod instanceof Pods ) {

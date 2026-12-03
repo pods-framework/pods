@@ -549,7 +549,7 @@ class Pods_Templates extends PodsComponent {
 		$code = apply_filters( 'pods_templates_pre_template', $code, $template, $obj );
 		$code = apply_filters( "pods_templates_pre_template_{$slug}", $code, $template, $obj );
 
-		$info = $check_access ? pods_info_from_args( [ 'pods' => $obj ] ) : [];
+		$info = $check_access ? pods_info_from_args( array( 'pods' => $obj ) ) : array();
 
 		ob_start();
 

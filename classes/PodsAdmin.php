@@ -876,6 +876,7 @@ class PodsAdmin {
 	 * Handle main Pods Setup area for managing Pods and Fields
 	 */
 	public function admin_setup() {
+		$this->eol_notice();
 
 		$pods = pods_api()->load_pods( array( 'fields' => false ) );
 
@@ -1253,7 +1254,6 @@ class PodsAdmin {
 	 * @param PodsUI $obj PodsUI object.
 	 */
 	public function admin_setup_add( $obj ) {
-
 		pods_view( PODS_DIR . 'ui/admin/setup-add.php', compact( array_keys( get_defined_vars() ) ) );
 	}
 
@@ -1264,7 +1264,6 @@ class PodsAdmin {
 	 * @param PodsUI  $obj       PodsUI object.
 	 */
 	public function admin_setup_edit( $duplicate, $obj ) {
-
 		pods_view( PODS_DIR . 'ui/admin/setup-edit.php', compact( array_keys( get_defined_vars() ) ) );
 	}
 
@@ -2882,31 +2881,18 @@ class PodsAdmin {
 		pods_view( PODS_DIR . 'ui/admin/advanced.php', compact( array_keys( get_defined_vars() ) ) );
 	}
 
+	public function eol_notice() {
+		pods_message(
+			esc_html__( 'You are running an outdated version of Pods. This version will no longer receive security updates going forward. Please upgrade to the latest version of Pods to continue receiving security support.', 'pods' ),
+			'error'
+		);
+	}
+
 	/**
 	 * Get settings administration view
 	 */
 	public function admin_settings() {
-		$hide_notice = filter_var( get_option( 'pods_tmp_hide_notice_31', false ), FILTER_VALIDATE_BOOLEAN );
-
-		if ( ! $hide_notice ) {
-			if (
-				! empty( $_GET['hide_notice_31'] )
-				&& ! empty( $_GET['hide_notice_31_nonce'] )
-				&& wp_verify_nonce( $_GET['hide_notice_31_nonce'], 'hide_notice_31' )
-			) {
-				update_option( 'pods_tmp_hide_notice_31', 1, 'no' );
-			} else {
-				pods_message(
-					sprintf(
-						'⚠️ %s <a href="%s">%s</a>',
-						__( 'You are running an outdated version of Pods. Upgrade to the latest version of Pods to get the most out of Access Rights, security fixes, and future features.', 'pods' ),
-						esc_url( add_query_arg( [ 'hide_notice_31' => 1, 'hide_notice_31_nonce' => wp_create_nonce( 'hide_notice_31' ) ] ) ),
-						__( 'Hide this notice', 'pods' )
-					),
-					'error'
-				);
-			}
-		}
+		$this->eol_notice();
 
 		$this->maybe_handle_display_callback_notice_dismiss();
 

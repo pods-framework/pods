@@ -795,7 +795,7 @@ function pods_shortcode( $tags, $content = null ) {
 function pods_shortcode_run_safely( array $tags, $content = null, $check_display_access_rights = true ) {
 	pods_doing_shortcode( true );
 
-	$return_exception = static function() {
+	$return_exception = function() {
 		return 'exception';
 	};
 
@@ -892,12 +892,12 @@ function pods_shortcode_run_safely( array $tags, $content = null, $check_display
  *
  * @return string The wrapped HTML.
  */
-function pods_wrap_html( $html, $attributes = [] ) {
+function pods_wrap_html( $html, $attributes = array() ) {
 	if ( empty( $attributes ) || '' === trim( $html ) ) {
 		return $html;
 	}
 
-	$container = [];
+	$container = array();
 
 	// Handle support for className.
 	if ( ! empty( $attributes['className'] ) ) {
@@ -944,9 +944,9 @@ function pods_wrap_html( $html, $attributes = [] ) {
 function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, $check_display_access_rights = true ) {
 	if ( defined( 'PODS_DISABLE_SHORTCODE' ) && PODS_DISABLE_SHORTCODE ) {
 		if ( empty( $tags['field'] ) && pods_is_admin() ) {
-			return pods_get_access_admin_notice( [
+			return pods_get_access_admin_notice( array(
 				'content' => esc_html__( 'Pods dynamic features are disabled.', 'pods' ),
-			] );
+			) );
 		}
 
 		return '';
@@ -1078,17 +1078,17 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 	// If the feature is disabled then return early.
 	if ( $is_form && ! pods_can_use_dynamic_feature( 'form' ) ) {
 		if ( pods_is_admin() ) {
-			return pods_get_access_admin_notice( [
+			return pods_get_access_admin_notice( array(
 				'content' => esc_html__( 'The Pods Form dynamic feature is disabled and this embed will not show.', 'pods' ),
-			] );
+			) );
 		}
 
 		return '';
 	} elseif ( ! $is_form && ! pods_can_use_dynamic_feature( 'display' ) ) {
 		if ( empty( $tags['field'] ) && pods_is_admin() ) {
-			return pods_get_access_admin_notice( [
+			return pods_get_access_admin_notice( array(
 				'content' => esc_html__( 'The Pods Display dynamic feature is disabled and this embed will not show.', 'pods' ),
-			] );
+			) );
 		}
 
 		return '';
@@ -1219,10 +1219,10 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 
 	$return = '';
 
-	$info = pods_info_from_args( [
+	$info = pods_info_from_args( array(
 		'item_id' => $is_singular ? $id : null,
 		'pods'    => $pod,
-	] );
+	) );
 
 	// Determine if this is is a public content type.
 	if (
@@ -1280,11 +1280,11 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 		if ( ! defined( 'PODS_DISABLE_SHORTCODE_SQL' ) || ! PODS_DISABLE_SHORTCODE_SQL ) {
 			$shortcode_allow_evaluate_tags = pods_shortcode_allow_evaluate_tags();
 
-			$evaluate_tags_args = [
+			$evaluate_tags_args = array(
 				'sanitize'        => true,
 				'fallback'        => '""',
 				'use_current_pod' => true,
-			];
+			);
 
 			if ( $tags['select'] && 0 < strlen( (string) $tags['select'] ) ) {
 				if ( ! pods_access_sql_fragment_is_allowed( $tags['select'], 'SELECT', $info, (object) $params ) ) {
@@ -1459,13 +1459,13 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 			}
 		}
 
-		$form_params = [
+		$form_params = array(
 			'fields'       => $tags['fields'],
 			'label'        => $tags['label'],
 			'thank_you'    => $tags['thank_you'],
 			// We already checked the access so we can bypass this.
 			'check_access' => false,
-		];
+		);
 
 		$return .= $pod->form( $form_params );
 
@@ -1603,7 +1603,7 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 		echo $filters;
 	}
 
-	if ( $pagination && in_array( $tags['pagination_location'], [ 'before', 'both' ], true ) ) {
+	if ( $pagination && in_array( $tags['pagination_location'], array( 'before', 'both' ), true ) ) {
 		// phpcs:ignore
 		echo $pagination;
 	}
@@ -1617,7 +1617,7 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 	// phpcs:ignore
 	echo $content;
 
-	if ( $pagination && in_array( $tags['pagination_location'], [ 'after', 'both' ], true ) ) {
+	if ( $pagination && in_array( $tags['pagination_location'], array( 'after', 'both' ), true ) ) {
 		// phpcs:ignore
 		echo $pagination;
 	}

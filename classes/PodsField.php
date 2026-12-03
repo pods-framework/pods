@@ -792,7 +792,7 @@ class PodsField {
 				$allowed_tags = pods_v( static::$type . '_allowed_html_tags', $options );
 
 				if ( 0 < strlen( $allowed_tags ) ) {
-					$allowed_tags = trim( str_replace( [ '<', '>', ',' ], ' ', $allowed_tags ) );
+					$allowed_tags = trim( str_replace( array( '<', '>', ',' ), ' ', $allowed_tags ) );
 					$allowed_tags = explode( ' ', $allowed_tags );
 					$allowed_tags = array_unique( array_filter( $allowed_tags ) );
 

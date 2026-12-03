@@ -934,9 +934,9 @@ function pods_can_use_dynamic_features( $pod = null ) {
 
 	if ( is_array( $pod ) ) {
 		$dynamic_features_allow = pods_is_type_public(
-			[
+			array(
 				'pod' => $pod,
-			]
+			)
 		);
 	}
 
@@ -1102,6 +1102,49 @@ function pods_can_use_dynamic_feature_unrestricted( $args, $type, $mode = null )
 	}
 
 	return $can_use_unrestricted;
+}
+
+/**
+ * Determine whether SQL clauses can be used with dynamic features.
+ *
+ * @since 3.3.9.3
+ *
+ * @param string|null $clause_type The clause type to check if allowed; null checks if any clauses are allowed.
+ *
+ * @return bool Whether SQL clauses can be used with dynamic features.
+ */
+function pods_can_use_dynamic_feature_sql_clauses( $clause_type = null ) {
+	if ( defined( 'PODS_DISABLE_SHORTCODE_SQL' ) ) {
+		// Negate the check since this is a "disable" constant.
+		return ! PODS_DISABLE_SHORTCODE_SQL;
+	}
+
+	if ( defined( 'PODS_DYNAMIC_FEATURES_ALLOW_SQL_CLAUSES' ) ) {
+		$allow_sql_clauses = PODS_DYNAMIC_FEATURES_ALLOW_SQL_CLAUSES;
+	} else {
+		$first_pods_version = get_option( 'pods_framework_version_first' );
+		$first_pods_version = '' === $first_pods_version ? PODS_VERSION : $first_pods_version;
+
+		// Match the settings field default when pods_get_setting() is unavailable.
+		$allow_sql_clauses = version_compare( $first_pods_version, '3.1.0-a-1', '<' ) ? 'simple' : '0';
+	}
+
+	if (
+		false === $allow_sql_clauses
+		|| '0' === $allow_sql_clauses
+	) {
+		return false;
+	}
+
+	if ( null === $clause_type ) {
+		return true;
+	}
+
+	if ( 'simple' === $clause_type && 'all' === $allow_sql_clauses ) {
+		return true;
+	}
+
+	return $clause_type === $allow_sql_clauses;
 }
 
 /**
@@ -2110,7 +2153,7 @@ function pods_access_bleep_data( $data, $additional_bleep_properties = array() )
 function pods_access_bleep_items( $items, $additional_bleep_properties = array() ) {
 	// Call the pods_access_bleep_data() function for all items in the $items array.
 	return array_map(
-		static function ( $item ) use ( $additional_bleep_properties ) {
+		function ( $item ) use ( $additional_bleep_properties ) {
 			return pods_access_bleep_data( $item, $additional_bleep_properties );
 		},
 		$items
@@ -2745,7 +2788,16 @@ function pods_access_form_nonce_action( $pod, $id, $submitted_fields, $uri_hash 
 
 	$field_hash = pods_access_form_field_hash( $submitted_fields );
 
-	return 'pods_form_' . (string) $pod . '_' . (string) $uid . '_' . (int) $id . '_' . (string) $uri_hash . '_' . (string) $field_hash;
+	// Hash structured components so segments cannot be repartitioned.
+	$action_payload = json_encode( array(
+		(string) $pod,
+		(string) $uid,
+		(int) $id,
+		(string) $uri_hash,
+		(string) $field_hash,
+	) );
+
+	return 'pods_form_' . wp_hash( $action_payload, 'nonce' );
 }
 
 /**

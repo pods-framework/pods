@@ -337,12 +337,17 @@ class PodsData {
 				$this->orderby = $this->pod_data['orderby'];
 			}
 
-			if ( 'settings' === $this->pod_data['type'] ) {
-				$this->id = $this->pod_data['id'];
+			$maybe_id_to_use = null;
 
-				$this->fetch( $this->id );
-			} elseif ( null !== $id && ! is_array( $id ) && ! is_object( $id ) ) {
-				$this->id = $id;
+			if ( 'settings' === $this->pod_data['type'] ) {
+				$maybe_id_to_use = $this->pod_data['name'];
+			} elseif ( pods_is_valid_item_id( $id ) ) {
+				$maybe_id_to_use = $id;
+			}
+
+			// Only fetch when the ID/slug is valid.
+			if ( $maybe_id_to_use ) {
+				$this->id = $maybe_id_to_use;
 
 				$this->fetch( $this->id );
 			}
@@ -713,6 +718,12 @@ class PodsData {
 
 			$fragment_info = ! empty( $params->fragment_info ) ? $params->fragment_info : array();
 
+			// Check fragments for callers that pass user-influenced SQL.
+			$checked_from = array(
+				'dynamic-embed',
+				'pick/get_object_data',
+			);
+
 			foreach ( $fragments_to_check as $fragment => $fragment_context ) {
 				if ( ! empty( $params->{$fragment} ) ) {
 					$sql_fragment = (array) $params->{$fragment};
@@ -725,7 +736,7 @@ class PodsData {
 						if (
 							! is_string( $sql_fragment_to_check )
 							|| empty( $params->from )
-							|| 'dynamic-embed' !== $params->from
+							|| ! in_array( $params->from, $checked_from, true )
 							|| pods_access_sql_fragment_is_allowed( $sql_fragment_to_check, $fragment_context, $fragment_info, $params )
 						) {
 							continue;
@@ -746,7 +757,7 @@ class PodsData {
 						}
 
 						// Stop processing the query.
-						return [];
+						return array();
 					}
 				}
 			}
@@ -2886,9 +2897,9 @@ class PodsData {
 			if ( pods_is_admin() ) {
 				// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Notice HTML is escaped within pods_get_access_admin_notice().
 				echo pods_get_access_admin_notice(
-					! empty( $params->fragment_info ) ? $params->fragment_info : [
+					! empty( $params->fragment_info ) ? $params->fragment_info : array(
 						'pod' => $pod,
-					],
+					),
 					true,
 					esc_html( sprintf(
 						/* translators: %s is the fragment SQL clause that was not allowed */

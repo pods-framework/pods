@@ -10923,17 +10923,39 @@ class PodsAPI {
 		$form_key = pods_v_sanitized( '_pods_form_key', $form_params );
 		$location = pods_v_sanitized( '_pods_location', $form_params );
 
-		$obj = null;
+		$check_var_types = [
+			$nonce,
+			$pod,
+			$id,
+			$uri,
+			$form,
+			$form_key,
+			$location,
+		];
 
-		if ( is_object( $obj ) ) {
-			$pod = $obj->pod;
-			$id  = $obj->id();
-		} elseif ( $pod ) {
-			$obj = pods( $pod, $id, true );
-
-			if ( ! $obj || is_wp_error( $obj ) || ! $obj->is_valid() ) {
-				$obj = null;
+		// Reject non-scalar form meta values.
+		foreach ( $check_var_types as $check_var_type_value ) {
+			if ( null !== $check_var_type_value && ! is_scalar( $check_var_type_value ) ) {
+				return pods_error( __( 'Invalid submission', 'pods' ), $this );
 			}
+		}
+
+		$nonce    = (string) $nonce;
+		$pod      = (string) $pod;
+		$id       = (string) $id;
+		$uri      = (string) $uri;
+		$form     = (string) $form;
+		$form_key = (string) $form_key;
+		$location = (string) $location;
+
+		if (
+			empty( $nonce )
+			|| empty( $pod )
+			|| empty( $uri )
+			|| ! pods_access_form_nonce_present_in_request( 'form', '', $form_params )
+			|| ! pods_is_valid_item_id( $id, true )
+		) {
+			return pods_error( __( 'Invalid submission', 'pods' ), $this );
 		}
 
 		if ( ! empty( $fields ) ) {
@@ -10950,13 +10972,7 @@ class PodsAPI {
 			$fields = array();
 		}
 
-		if (
-			! pods_access_form_nonce_present_in_request( 'form', '', $form_params )
-			|| empty( $nonce )
-			|| empty( $pod )
-			|| empty( $uri )
-			|| empty( $fields )
-		) {
+		if ( empty( $fields ) ) {
 			return pods_error( __( 'Invalid submission', 'pods' ), $this );
 		}
 
@@ -10965,6 +10981,29 @@ class PodsAPI {
 		}
 
 		if ( ! pods_access_verify_form_nonce( $nonce, $pod, $id, $form, $uri ) ) {
+			return pods_error( __( 'Access denied, please refresh and try again.', 'pods' ), $this );
+		}
+
+		// Load the pod instance only after the form nonce has been verified.
+		if ( is_object( $obj ) && $obj->pod === $pod ) {
+			if ( (string) $obj->id() !== $id ) {
+				$obj = pods( $pod, $id, true );
+
+				if ( ! $obj || is_wp_error( $obj ) || ! $obj->is_valid() ) {
+					$obj = null;
+				}
+			}
+		} elseif ( $pod ) {
+			$obj = pods( $pod, $id, true );
+
+			if ( ! $obj || is_wp_error( $obj ) || ! $obj->is_valid() ) {
+				$obj = null;
+			}
+		} else {
+			$obj = null;
+		}
+
+		if ( ! $obj ) {
 			return pods_error( __( 'Access denied, please refresh and try again.', 'pods' ), $this );
 		}
 

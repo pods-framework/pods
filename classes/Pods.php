@@ -163,7 +163,7 @@ class Pods implements Iterator {
 
 		$maybe_id = null;
 
-		if ( ! is_array( $id ) && ! is_object( $id ) ) {
+		if ( $id && pods_is_valid_item_id( $id ) ) {
 			$maybe_id = $id;
 		}
 

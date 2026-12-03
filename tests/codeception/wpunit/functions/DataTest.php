@@ -505,6 +505,48 @@ class DataTest extends Pods_UnitTestCase {
 		$this->markTestSkipped( 'not yet implemented' );
 	}
 
+	/**
+	 * @covers ::pods_is_valid_item_id
+	 */
+	public function test_pods_is_valid_item_id_allows_numeric_and_slug_values() {
+		$this->assertTrue( pods_is_valid_item_id( 123 ) );
+		$this->assertTrue( pods_is_valid_item_id( '123' ) );
+		$this->assertTrue( pods_is_valid_item_id( 'my-slug' ) );
+		$this->assertTrue( pods_is_valid_item_id( 'item-1' ) );
+	}
+
+	/**
+	 * @covers ::pods_is_valid_item_id
+	 */
+	public function test_pods_is_valid_item_id_empty_requires_allow_empty_flag() {
+		$this->assertFalse( pods_is_valid_item_id( null ) );
+		$this->assertFalse( pods_is_valid_item_id( '' ) );
+		$this->assertFalse( pods_is_valid_item_id( 0 ) );
+		$this->assertFalse( pods_is_valid_item_id( '0' ) );
+
+		$this->assertTrue( pods_is_valid_item_id( null, true ) );
+		$this->assertTrue( pods_is_valid_item_id( '', true ) );
+		$this->assertTrue( pods_is_valid_item_id( 0, true ) );
+		$this->assertTrue( pods_is_valid_item_id( '0', true ) );
+	}
+
+	/**
+	 * @covers ::pods_is_valid_item_id
+	 */
+	public function test_pods_is_valid_item_id_rejects_non_scalar_and_unsafe_strings() {
+		$this->assertFalse( pods_is_valid_item_id( [ 'where' => '1=1' ] ) );
+		$this->assertFalse( pods_is_valid_item_id( (object) [ 'sql' => 'SELECT 1' ] ) );
+		$this->assertFalse( pods_is_valid_item_id( true ) );
+		$this->assertFalse( pods_is_valid_item_id( 1.5 ) );
+		$this->assertFalse( pods_is_valid_item_id( -1 ) );
+		$this->assertFalse( pods_is_valid_item_id( 'a b' ) );
+		$this->assertFalse( pods_is_valid_item_id( '1;DROP' ) );
+		$this->assertFalse( pods_is_valid_item_id( 'SLEEP(5)' ) );
+		$this->assertFalse( pods_is_valid_item_id( 'My-Slug' ) );
+		$this->assertFalse( pods_is_valid_item_id( 'my_item' ) );
+		$this->assertFalse( pods_is_valid_item_id( '`x`' ) );
+	}
+
 	public function test_pods_create_slug() {
 		$this->markTestSkipped( 'not yet implemented' );
 	}

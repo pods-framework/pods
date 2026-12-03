@@ -146,6 +146,31 @@ class PodsTest extends Pods_UnitTestCase {
 		$this->assertTrue( $this->pod->is_valid() );
 	}
 
+	/**
+	 * Array ID remains the public find() API.
+	 */
+	public function test_pods_with_array_id_runs_find() {
+		$pod = pods( $this->pod_name, [
+			'limit' => 1,
+		] );
+
+		$this->assertInstanceOf( Pods::class, $pod );
+		$this->assertTrue( $pod->valid() );
+		$this->assertSame( 1, (int) $pod->limit );
+	}
+
+	/**
+	 * Invalid string IDs are not used for single-item fetch.
+	 */
+	public function test_pods_skips_fetch_for_invalid_string_item_id() {
+		$pod = pods( $this->pod_name, 'SLEEP(5)' );
+
+		$this->assertInstanceOf( Pods::class, $pod );
+		$this->assertTrue( $pod->valid() );
+		$this->assertEmpty( $pod->id() );
+		$this->assertEmpty( $pod->row() );
+	}
+
 	public function test_method_valid_invalid() {
 		$this->assertFalse( pods()->valid() );
 		$this->assertFalse( pods()->is_valid() );

@@ -2,6 +2,17 @@ Found a bug? Have a great feature idea? Get on GitHub and tell us about it and w
 
 Our GitHub has the full list of all prior releases of Pods: https://github.com/pods-framework/pods/releases
 
+= 2.8.23.6 - December 17th, 2026 =
+
+This is a major security hardening release covering multiple areas of the plugin. We recommend updating as soon as possible.
+
+Additional releases with these security fixes have been backported to each major version of Pods from Pods 2.7 and above to make it easy to update.
+
+* IMPORTANT: Pods 2.9 and below will no longer be supported for security updates after December 31st, 2026. Please upgrade to continue receiving security updates.
+* Security: Forms > Harden form nonce action construction so form parameters cannot be repartitioned. (0xd4rk5id3 - EnvoraSec via Wordfence, @sc0ttkclark)
+* Security: Forms > Harden form processing and validate against non-scalars. (Naoya Takahashi (nakko), Khanh Nguyen via Patchstack, @sc0ttkclark)
+* Security: Relationships > Hardening improvements to relationship query fragment checks. (HyeonGyun Yim via Patchstack, @sc0ttkclark)
+
 = 2.8.23.5 - August 31st, 2026 =
 
 This is a major security hardening release covering multiple areas of the plugin. We recommend updating as soon as possible.

@@ -332,6 +332,38 @@ class ProcessFormTest extends Pods_UnitTestCase {
 		$this->api->process_form( $params );
 	}
 
+	public function test_process_form_with_invalid_nonce_and_existing_item_id() {
+		wp_set_current_user( 1 );
+
+		/** @var Pods $pod */
+		$pod = pods( $this->pod );
+
+		$item_id = $this->api->save_pod_item( [
+			'pod'  => $this->pod,
+			'data' => [
+				$this->field => 'existing item value',
+			],
+		] );
+
+		$this->assertIsInt( $item_id );
+		$this->assertGreaterThan( 0, $item_id );
+
+		$pod->fetch( $item_id );
+
+		$params = $this->create_base_form_params( $pod, [
+			$this->field,
+		] );
+
+		$this->assertSame( (string) $item_id, $params['_pods_id'] );
+
+		$params['_pods_nonce'] = 'this_nonce_is_invalid';
+
+		$this->expectExceptionMessage( 'Access denied, please refresh and try again.' );
+		$this->expectException( Exception::class );
+
+		$this->api->process_form( $params );
+	}
+
 	public function test_process_form_with_wrong_pod() {
 		wp_set_current_user( 1 );
 
@@ -371,6 +403,62 @@ class ProcessFormTest extends Pods_UnitTestCase {
 		$params['_pods_id'] = '1234';
 
 		$this->expectExceptionMessage( 'Access denied, please refresh and try again.' );
+		$this->expectException( Exception::class );
+
+		$this->api->process_form( $params );
+	}
+
+	public function test_process_form_with_array_id() {
+		wp_set_current_user( 1 );
+
+		/** @var Pods $pod */
+		$pod = pods( $this->pod );
+
+		$params = $this->create_base_form_params( $pod, [
+			$this->field,
+		] );
+
+		$params['_pods_id'] = [
+			'sql' => 'SELECT SLEEP(5)',
+		];
+
+		$this->expectExceptionMessage( 'Invalid submission' );
+		$this->expectException( Exception::class );
+
+		$this->api->process_form( $params );
+	}
+
+	public function test_process_form_with_sql_like_id() {
+		wp_set_current_user( 1 );
+
+		/** @var Pods $pod */
+		$pod = pods( $this->pod );
+
+		$params = $this->create_base_form_params( $pod, [
+			$this->field,
+		] );
+
+		$params['_pods_id'] = 'SLEEP(5)';
+
+		$this->expectExceptionMessage( 'Invalid submission' );
+		$this->expectException( Exception::class );
+
+		$this->api->process_form( $params );
+	}
+
+	public function test_process_form_with_spaced_id() {
+		wp_set_current_user( 1 );
+
+		/** @var Pods $pod */
+		$pod = pods( $this->pod );
+
+		$params = $this->create_base_form_params( $pod, [
+			$this->field,
+		] );
+
+		$params['_pods_id'] = '1 2';
+
+		$this->expectExceptionMessage( 'Invalid submission' );
 		$this->expectException( Exception::class );
 
 		$this->api->process_form( $params );

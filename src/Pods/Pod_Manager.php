@@ -59,6 +59,15 @@ class Pod_Manager {
 		$validation  = isset( $args['validation'] ) && $args['validation'];
 		$strict      = isset( $args['strict'] ) ? $args['strict'] : null;
 
+		// Normalize $id as null if it's empty / 0.
+		if ( ! $id ) {
+			$id = null;
+		}
+
+		if ( null !== $id && ! pods_is_valid_item_id( $id ) ) {
+			return new WP_Error( __( 'Invalid Pod item ID/slug.', 'pods' ) );
+		}
+
 		if ( $id && $store_by_id ) {
 			$key .= '/' . $id;
 		}

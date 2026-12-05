@@ -2097,9 +2097,7 @@ class PodsField_Pick extends PodsField {
 			return;
 		}
 
-		foreach ( (array) $ids as $id ) {
-			$id = (int) $id;
-
+		foreach ( array_map( 'intval', (array) $ids ) as $id ) {
 			// Verify post is managed by $pod object.
 			if ( get_post_type( $id ) !== $pod['name'] ) {
 				continue;

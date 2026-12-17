@@ -2,6 +2,11 @@ Found a bug? Have a great feature idea? Get on GitHub and tell us about it and w
 
 Our GitHub has the full list of all prior releases and changelogs for Pods: [https://github.com/pods-framework/pods/releases](https://github.com/pods-framework/pods/releases)
 
+= 3.3.9.5 - December 17th, 2026 =
+
+* Fixed: Templates > Resolve magic tag attribute parsing so quoted attribute values (including apostrophes) are not treated as field separators, and keep frontier template shortcodes in Pods template context through end/once/before/after tags. (@sc0ttkclark)
+* Fixed: Fields > Code (Syntax Highlighting) fields no longer strip HTML like iframe/embed map markup; added Allow iFrames and Allow Embeds options (default on) when Sanitize HTML is enabled. (@sc0ttkclark)
+
 = 3.3.9.4 - December 17th, 2026 =
 
 * Fixed: Config > Resolved issue with normalization for certain field options not seeing the current options set. (@sc0ttkclark)

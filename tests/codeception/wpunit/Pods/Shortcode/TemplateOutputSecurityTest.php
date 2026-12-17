@@ -112,6 +112,19 @@ class TemplateOutputSecurityTest extends Pods_UnitTestCase {
 		$this->assertStringContainsString( 'safe', $output );
 	}
 
+	public function test_frontier_end_template_processes_once_outside_prior_context() {
+		$this->assertFalse( pods_doing_template() );
+
+		$payload = base64_encode( '<span id="pods-end-template-ok">safe</span>' );
+		$code    = '[pod_once_template id="end-ok"]' . $payload . '[/pod_once_template]';
+
+		$output = frontier_end_template( $code, $code, [], $this->pod );
+
+		$this->assertStringContainsString( 'pods-end-template-ok', $output );
+		$this->assertStringContainsString( 'safe', $output );
+		$this->assertFalse( pods_doing_template() );
+	}
+
 	public function test_frontier_pseudo_magic_tags_escapes_value_in_attribute() {
 		$xss_title = '" onerror="alert(1)" data-x="';
 

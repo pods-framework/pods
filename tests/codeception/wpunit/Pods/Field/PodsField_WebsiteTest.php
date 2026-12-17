@@ -2,6 +2,7 @@
 
 namespace Pods_Unit_Tests\Pods\Field;
 
+use Pods\API\Whatsit\Value_Field;
 use Pods\Whatsit\Field;
 use Pods_Unit_Tests\Pods_UnitTestCase;
 use PodsField_Website;
@@ -53,6 +54,25 @@ class PodsField_WebsiteTest extends Pods_UnitTestCase {
 	}
 
 	/**
+	 * @covers PodsField_Website::normalize_options
+	 */
+	public function test_normalize_options_preserves_format_from_value_field_object() {
+		$field_options = new Value_Field(
+			new Field(
+				[
+					'name'           => 'website',
+					'type'           => 'website',
+					'website_format' => 'none',
+				]
+			)
+		);
+
+		$options = $this->field->normalize_options( $field_options );
+
+		$this->assertSame( 'none', $options['website_format'] );
+	}
+
+	/**
 	 * @covers PodsField_Website::pre_save
 	 */
 	public function test_pre_save_strips_html_then_normalizes_url() {
@@ -89,6 +109,29 @@ class PodsField_WebsiteTest extends Pods_UnitTestCase {
 				'website_format'     => 'none',
 				'website_clickable'  => 0,
 			]
+		);
+
+		$pre_save = $this->field->pre_save( 'www.domain.tld', null, null, $field_options );
+		$display  = $this->field->display( 'www.domain.tld', null, $field_options );
+
+		$this->assertSame( 'www.domain.tld', $pre_save );
+		$this->assertSame( 'www.domain.tld', $display );
+	}
+
+	/**
+	 * @covers PodsField_Website::pre_save
+	 * @covers PodsField_Website::display
+	 */
+	public function test_display_and_pre_save_respect_none_format_on_value_field_object() {
+		$field_options = new Value_Field(
+			new Field(
+				[
+					'name'              => 'website',
+					'type'              => 'website',
+					'website_format'    => 'none',
+					'website_clickable' => 0,
+				]
+			)
 		);
 
 		$pre_save = $this->field->pre_save( 'www.domain.tld', null, null, $field_options );

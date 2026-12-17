@@ -29,44 +29,156 @@ class PodsField_CodeTest extends Pods_UnitTestCase {
 	}
 
 	/**
+	 * @covers PodsField_Code::always_allows_html
+	 */
+	public function test_always_allows_html_is_true() {
+		$this->assertTrue( $this->field->always_allows_html() );
+	}
+
+	/**
 	 * @covers PodsField_Code::normalize_options
 	 */
-	public function test_normalize_options_has_no_allow_html_key() {
+	public function test_normalize_options_defaults() {
 		$options = $this->field->normalize_options( [] );
 
 		$this->assertArrayNotHasKey( 'code_allow_html', $options );
 		$this->assertSame( 1, $options['code_sanitize_html'] );
+		$this->assertSame( 1, $options['code_allow_iframe'] );
+		$this->assertSame( 1, $options['code_allow_embed'] );
 		$this->assertSame( 0, $options['code_allow_shortcode'] );
 		$this->assertSame( 1, $options['code_trim'] );
 	}
 
 	/**
-	 * @covers PodsField_Code::pre_save
 	 * @covers PodsField_Code::display
 	 */
-	public function test_display_strips_html_same_as_pre_save() {
-		$input = '  <em>code</em> sample  ';
+	public function test_display_keeps_iframe_when_sanitize_and_iframe_on() {
+		$iframe = '<iframe src="https://maps.example/embed?q=1" width="600" height="450" loading="lazy" title="Map"></iframe>';
 
-		$saved   = $this->field->pre_save( $input, null, null, [] );
-		$display = $this->field->display( $input, null, [] );
+		$result = $this->field->display(
+			'  ' . $iframe . '  ',
+			null,
+			[
+				'code_sanitize_html' => 1,
+				'code_allow_iframe'  => 1,
+			]
+		);
 
-		$this->assertEquals( 'code sample', $saved );
-		$this->assertEquals( $saved, $display );
+		$this->assertStringContainsString( '<iframe', $result );
+		$this->assertStringContainsString( 'src="https://maps.example/embed?q=1"', $result );
+		$this->assertStringContainsString( 'loading="lazy"', $result );
 	}
 
 	/**
+	 * @covers PodsField_Code::display
+	 */
+	public function test_display_removes_iframe_when_iframe_off() {
+		$iframe = '<iframe src="https://maps.example/embed"></iframe>';
+
+		$result = $this->field->display(
+			$iframe,
+			null,
+			[
+				'code_sanitize_html' => 1,
+				'code_allow_iframe'  => 0,
+				'code_allow_embed'   => 0,
+			]
+		);
+
+		$this->assertStringNotContainsString( '<iframe', $result );
+	}
+
+	/**
+	 * @covers PodsField_Code::display
 	 * @covers PodsField_Code::pre_save
 	 */
-	public function test_pre_save_always_strips_html() {
-		$result = $this->field->pre_save( '<script>alert(1)</script>code', null, null, [] );
+	public function test_display_and_pre_save_strip_script_but_keep_iframe() {
+		$input = '<iframe src="https://maps.example/embed"></iframe><script>alert(1)</script>';
 
-		/*
-		 * Script/style element content is removed (same as wp_strip_all_tags),
-		 * not merely the tags, so only the trailing text remains.
-		 */
-		$this->assertEquals( 'code', $result );
-		$this->assertStringNotContainsString( '<script>', $result );
-		$this->assertStringNotContainsString( 'alert(1)', $result );
+		$options = [
+			'code_sanitize_html' => 1,
+			'code_allow_iframe'  => 1,
+		];
+
+		$saved   = $this->field->pre_save( $input, null, null, $options );
+		$display = $this->field->display( $input, null, $options );
+
+		$this->assertStringContainsString( '<iframe', $saved );
+		$this->assertStringContainsString( '<iframe', $display );
+		$this->assertStringNotContainsString( '<script>', $saved );
+		$this->assertStringNotContainsString( '<script>', $display );
+		$this->assertStringNotContainsString( 'alert(1)', $saved );
+		$this->assertStringNotContainsString( 'alert(1)', $display );
+	}
+
+	/**
+	 * @covers PodsField_Code::display
+	 */
+	public function test_display_keeps_embed_when_sanitize_and_embed_on() {
+		$embed = '<embed src="https://example.com/media.swf" type="application/x-shockwave-flash" width="400" height="300">';
+
+		$result = $this->field->display(
+			$embed,
+			null,
+			[
+				'code_sanitize_html' => 1,
+				'code_allow_embed'   => 1,
+			]
+		);
+
+		$this->assertStringContainsString( '<embed', $result );
+		$this->assertStringContainsString( 'src="https://example.com/media.swf"', $result );
+	}
+
+	/**
+	 * @covers PodsField_Code::display
+	 */
+	public function test_display_removes_embed_when_embed_off() {
+		$embed = '<embed src="https://example.com/media.swf" type="application/x-shockwave-flash" width="400" height="300">';
+
+		$result = $this->field->display(
+			$embed,
+			null,
+			[
+				'code_sanitize_html' => 1,
+				'code_allow_iframe'  => 0,
+				'code_allow_embed'   => 0,
+			]
+		);
+
+		$this->assertStringNotContainsString( '<embed', $result );
+	}
+
+	/**
+	 * @covers PodsField_Code::display
+	 */
+	public function test_display_sanitize_html_off_keeps_raw_iframe() {
+		$iframe = '<iframe src="https://maps.example/embed"></iframe>';
+
+		$result = $this->field->display(
+			$iframe,
+			null,
+			[
+				'code_sanitize_html' => 0,
+				'code_allow_iframe'  => 0,
+			]
+		);
+
+		$this->assertSame( $iframe, $result );
+	}
+
+	/**
+	 * @covers PodsField_Code::display
+	 */
+	public function test_display_keeps_safe_html_tags() {
+		$result = $this->field->display(
+			'<em>code</em> sample',
+			null,
+			[ 'code_sanitize_html' => 1 ]
+		);
+
+		$this->assertStringContainsString( '<em>code</em>', $result );
+		$this->assertStringContainsString( 'sample', $result );
 	}
 
 	/**
@@ -113,7 +225,10 @@ class PodsField_CodeTest extends Pods_UnitTestCase {
 		$result = $this->field->display(
 			'hello [fooshortcode]',
 			null,
-			[ 'code_allow_shortcode' => 1 ]
+			[
+				'code_allow_shortcode' => 1,
+				'code_sanitize_html'   => 0,
+			]
 		);
 
 		$this->assertEquals( 'hello SHORTCODE', $result );
@@ -130,27 +245,13 @@ class PodsField_CodeTest extends Pods_UnitTestCase {
 		$result = $this->field->display(
 			'hello [fooshortcode]',
 			null,
-			[ 'code_allow_shortcode' => 0 ]
+			[
+				'code_allow_shortcode' => 0,
+				'code_sanitize_html'   => 0,
+			]
 		);
 
 		$this->assertStringNotContainsString( 'SHORTCODE', $result );
-	}
-
-	/**
-	 * @covers PodsField_Code::display
-	 */
-	public function test_display_sanitize_html_off_skips_kses() {
-		/*
-		 * Code always strips tags on strip_and_trim (no allow_html option).
-		 * sanitize_html only affects maybe_sanitize_output after that.
-		 */
-		$result = $this->field->display(
-			'plain text',
-			null,
-			[ 'code_sanitize_html' => 0 ]
-		);
-
-		$this->assertEquals( 'plain text', $result );
 	}
 
 	/**

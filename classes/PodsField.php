@@ -897,6 +897,17 @@ class PodsField {
 	}
 
 	/**
+	 * Whether this field type always allows HTML (never falls back to wp_strip_all_tags).
+	 *
+	 * @since 3.3.9.5
+	 *
+	 * @return bool
+	 */
+	public function always_allows_html(): bool {
+		return false;
+	}
+
+	/**
 	 * Normalize field options to an array and fill missing keys from this field type's options() defaults.
 	 *
 	 * Walks nested boolean_group definitions. Does not invent keys that are not defined by this field type.
@@ -1028,6 +1039,10 @@ class PodsField {
 		$options = $this->normalize_options( $options );
 
 		if ( $options ) {
+			// Field types that always allow HTML never fall through to wp_strip_all_tags().
+			if ( $this->always_allows_html() ) {
+				$options[ static::$type . '_allow_html' ] = 1;
+			}
 
 			/*
 			 * If not set, use the default. This covers field types that do not define
@@ -1061,6 +1076,71 @@ class PodsField {
 	}
 
 	/**
+	 * Build a custom wp_kses allowlist when iframe/embed options are enabled.
+	 *
+	 * @since 3.3.9.5
+	 *
+	 * @param array|object|null $options Field options.
+	 *
+	 * @return array|null Allowed HTML for wp_kses(), or null to use wp_kses_post().
+	 */
+	protected function get_sanitize_html_allowed_tags( $options = null ): ?array {
+		$options = $this->normalize_options( $options );
+
+		$allow_iframe = 1 === (int) pods_v( static::$type . '_allow_iframe', $options, 0 );
+		$allow_embed  = 1 === (int) pods_v( static::$type . '_allow_embed', $options, 0 );
+
+		if ( ! $allow_iframe && ! $allow_embed ) {
+			return null;
+		}
+
+		$allowed = wp_kses_allowed_html( 'post' );
+
+		if ( $allow_iframe ) {
+			$allowed['iframe'] = [
+				'src'             => true,
+				'width'           => true,
+				'height'          => true,
+				'frameborder'     => true,
+				'allow'           => true,
+				'allowfullscreen' => true,
+				'style'           => true,
+				'class'           => true,
+				'id'              => true,
+				'title'           => true,
+				'loading'         => true,
+				'referrerpolicy'  => true,
+				'sandbox'         => true,
+				'name'            => true,
+			];
+		}
+
+		if ( $allow_embed ) {
+			$allowed['embed'] = [
+				'src'    => true,
+				'type'   => true,
+				'width'  => true,
+				'height' => true,
+				'style'  => true,
+				'class'  => true,
+				'id'     => true,
+				'title'  => true,
+			];
+		}
+
+		/**
+		 * Filter allowed HTML tags/attributes used when sanitizing field output with iframe/embed options.
+		 *
+		 * @since 3.3.9.5
+		 *
+		 * @param array             $allowed Allowed HTML for wp_kses().
+		 * @param array|object|null $options Field options.
+		 * @param string            $type    Field type slug.
+		 */
+		return (array) apply_filters( 'pods_field_sanitize_html_allowed_tags', $allowed, $options, static::$type );
+	}
+
+	/**
 	 * Determine whether the field value needs to be sanitized and sanitize it.
 	 *
 	 * @since 3.1.0
@@ -1085,15 +1165,61 @@ class PodsField {
 		 */
 		$should_sanitize = apply_filters( 'pods_field_maybe_sanitize_output', $should_sanitize, $value, $options );
 
-		if ( $should_sanitize ) {
-			if ( is_string( $value ) ) {
-				$value = wp_kses_post( $value );
-			} elseif ( is_array( $value ) || is_object( $value ) ) {
-				$value = wp_kses_post_deep( $value );
+		if ( ! $should_sanitize ) {
+			return $value;
+		}
+
+		$allowed = $this->get_sanitize_html_allowed_tags( $options );
+
+		if ( is_string( $value ) ) {
+			if ( null === $allowed ) {
+				return wp_kses_post( $value );
 			}
+
+			return $this->sanitize_html_with_allowed_tags( $value, $allowed );
+		}
+
+		if ( is_array( $value ) || is_object( $value ) ) {
+			if ( null === $allowed ) {
+				return wp_kses_post_deep( $value );
+			}
+
+			$is_object = is_object( $value );
+			$value     = (array) $value;
+
+			foreach ( $value as $k => $v ) {
+				if ( is_string( $v ) ) {
+					$value[ $k ] = $this->sanitize_html_with_allowed_tags( $v, $allowed );
+				} elseif ( is_array( $v ) || is_object( $v ) ) {
+					$value[ $k ] = $this->maybe_sanitize_output( $v, $options );
+				}
+			}
+
+			return $is_object ? (object) $value : $value;
 		}
 
 		return $value;
+	}
+
+	/**
+	 * Sanitize a string with a custom allowlist after removing script/style blocks.
+	 *
+	 * @since 3.3.9.5
+	 *
+	 * @param string $value   The field value.
+	 * @param array  $allowed Allowed HTML for wp_kses().
+	 *
+	 * @return string
+	 */
+	protected function sanitize_html_with_allowed_tags( $value, array $allowed ) {
+		// Remove script/style blocks (tags + content) before kses allowlisting.
+		$value = preg_replace( '#<(script|style)[^>]*>.*?</\1>#is', '', (string) $value );
+
+		if ( null === $value ) {
+			$value = '';
+		}
+
+		return wp_kses( $value, $allowed );
 	}
 
 	/**

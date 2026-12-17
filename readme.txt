@@ -186,6 +186,10 @@ Pods really wouldn't be where it is without all the contributions from our [dono
 
 * Fixed: Resolved fatal error when calling the `Whatsit::count_groups()` method in some circumstances. (@markofapproval, @sc0ttkclark)
 
+= 3.3.9.4 - December 17th, 2026 =
+
+* Fixed: Config > Resolved issue with normalization for certain field options not seeing the current options set. (@sc0ttkclark)
+
 = 3.3.9.3 - December 17th, 2026 =
 
 This is a major security hardening release covering multiple areas of the plugin. We recommend updating as soon as possible.

@@ -1711,9 +1711,10 @@ function pods_magic_tag_is_escaping_helper( $helper_name ) {
 /**
  * Replace Pods magic tags with context-aware defaults for quoted HTML attributes.
  *
- * Quoted segments (single or double quotes) are matched first. Magic tags inside
- * those segments receive $in_attr_helper (default: esc_attr) as the suggested
- * default callback. Bare tags outside quotes receive an empty default helper.
+ * Only quote segments that look like HTML attribute values (preceded by `=`) are
+ * treated as attribute context. Bare apostrophes in prose are ignored so they do
+ * not swallow large template regions. Magic tags inside attribute values receive
+ * $in_attr_helper (default: esc_attr). Bare tags receive an empty default helper.
  *
  * @since 3.3.9.3
  *
@@ -1729,42 +1730,56 @@ function pods_magic_tags_replace_callback( $code, $callback, $in_attr_helper = '
 		return $code;
 	}
 
+	// Match HTML attribute values (="..." / ='...') first, then bare magic tags.
+	// Do not treat English apostrophes as string delimiters.
+	$regex = '/(=\s*)("(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\')|{@(.*?)}/s';
+
+	$replace_attr_or_tag = static function ( $matched ) use ( $callback, $in_attr_helper ) {
+		$text = $matched[0];
+
+		// Bare magic tag outside an HTML attribute value.
+		if ( isset( $text[0] ) && '{' === $text[0] ) {
+			return (string) call_user_func( $callback, isset( $matched[3] ) ? $matched[3] : '', '' );
+		}
+
+		// Attribute assignment prefix (e.g. `=` or `= `) plus the quoted value.
+		$prefix = isset( $matched[1] ) ? $matched[1] : '';
+		$quoted = isset( $matched[2] ) ? $matched[2] : '';
+
+		if ( '' === $quoted || false === strpos( $quoted, '{@' ) ) {
+			return $prefix . $quoted;
+		}
+
+		$quote = $quoted[0];
+		$inner = substr( $quoted, 1, -1 );
+
+		$inner = preg_replace_callback(
+			'/{@(.*?)}/s',
+			static function ( $tag ) use ( $callback, $in_attr_helper ) {
+				return (string) call_user_func( $callback, isset( $tag[1] ) ? $tag[1] : '', $in_attr_helper );
+			},
+			$inner
+		);
+
+		if ( null === $inner ) {
+			$inner = substr( $quoted, 1, -1 );
+		}
+
+		return $prefix . $quote . $inner . $quote;
+	};
+
+	$result = preg_replace_callback( $regex, $replace_attr_or_tag, $code );
+
 	/*
-	 * Match quoted string literals first, then bare magic tags (same idea as pods_prepare_sql).
-	 * Tags inside quotes are handled with the surrounding quoted segment so we can default to esc_attr.
+	 * If attribute-aware PCRE fails (e.g. resource limit), return the original template.
+	 * Do not fall back to bare-tag replacement without attribute context — that can skip
+	 * esc_attr and enable XSS for tags that sit inside HTML attributes.
 	 */
-	$regex = '/"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|{@(.*?)}/s';
+	if ( null === $result ) {
+		return $code;
+	}
 
-	return preg_replace_callback(
-		$regex,
-		static function ( $matched ) use ( $callback, $in_attr_helper ) {
-			$text = $matched[0];
-
-			// Bare magic tag outside quotes.
-			if ( isset( $text[0] ) && '{' === $text[0] ) {
-				return (string) call_user_func( $callback, isset( $matched[1] ) ? $matched[1] : '', '' );
-			}
-
-			// Quoted segment with no magic tags.
-			if ( false === strpos( $text, '{@' ) ) {
-				return $text;
-			}
-
-			$quote = $text[0];
-			$inner = substr( $text, 1, -1 );
-
-			$inner = preg_replace_callback(
-				'/{@(.*?)}/s',
-				static function ( $tag ) use ( $callback, $in_attr_helper ) {
-					return (string) call_user_func( $callback, isset( $tag[1] ) ? $tag[1] : '', $in_attr_helper );
-				},
-				$inner
-			);
-
-			return $quote . $inner . $quote;
-		},
-		$code
-	);
+	return $result;
 }
 
 /**

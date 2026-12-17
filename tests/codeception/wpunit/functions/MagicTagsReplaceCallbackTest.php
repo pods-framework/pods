@@ -129,6 +129,19 @@ class MagicTagsReplaceCallbackTest extends Pods_UnitTestCase {
 		$this->assertSame( 'esc_attr', $calls[0]['default_helper'] );
 	}
 
+	public function test_equals_prefixed_double_quoted_only_tag_gets_esc_attr() {
+		$calls = [];
+
+		$result = pods_magic_tags_replace_callback(
+			'data-x="{@name}"',
+			$this->recording_callback( $calls )
+		);
+
+		$this->assertSame( 'data-x="[name|esc_attr]"', $result );
+		$this->assertCount( 1, $calls );
+		$this->assertSame( 'esc_attr', $calls[0]['default_helper'] );
+	}
+
 	public function test_custom_in_attr_helper_is_passed_through() {
 		$calls = [];
 
@@ -324,22 +337,23 @@ class MagicTagsReplaceCallbackTest extends Pods_UnitTestCase {
 				'[name|]',
 				[ [ 'name', '' ] ],
 			],
+			// Quotes without `=` are not HTML attributes; treat the tag as bare.
 			'double-quoted only tag'           => [
 				'"{@name}"',
-				'"[name|esc_attr]"',
-				[ [ 'name', 'esc_attr' ] ],
+				'"[name|]"',
+				[ [ 'name', '' ] ],
 			],
 			'single-quoted only tag'           => [
 				"'{@name}'",
-				"'[name|esc_attr]'",
-				[ [ 'name', 'esc_attr' ] ],
+				"'[name|]'",
+				[ [ 'name', '' ] ],
 			],
-			'nested-looking quotes: outer double with inner single text' => [
+			'nested-looking quotes: attr double with bare single-quoted body' => [
 				'<div title="{@label}">\'{@body}\'</div>',
-				'<div title="[label|esc_attr]">\'[body|esc_attr]\'</div>',
+				'<div title="[label|esc_attr]">\'[body|]\'</div>',
 				[
 					[ 'label', 'esc_attr' ],
-					[ 'body', 'esc_attr' ],
+					[ 'body', '' ],
 				],
 			],
 			'bare tag between quoted literals without tags' => [
@@ -364,6 +378,50 @@ class MagicTagsReplaceCallbackTest extends Pods_UnitTestCase {
 				[ [ 'post_title', 'esc_attr' ] ],
 			],
 		];
+	}
+
+	public function test_apostrophe_in_prose_does_not_force_esc_attr() {
+		$calls = [];
+
+		$result = pods_magic_tags_replace_callback(
+			"Here's {@title} and the card's {@body}",
+			$this->recording_callback( $calls )
+		);
+
+		$this->assertSame( "Here's [title|] and the card's [body|]", $result );
+		$this->assertCount( 2, $calls );
+		$this->assertSame( '', $calls[0]['default_helper'] );
+		$this->assertSame( '', $calls[1]['default_helper'] );
+	}
+
+	public function test_single_quoted_html_attribute_still_gets_esc_attr() {
+		$calls = [];
+
+		$result = pods_magic_tags_replace_callback(
+			"<div class='wrap'><img alt='{@alt}'></div>",
+			$this->recording_callback( $calls )
+		);
+
+		$this->assertSame( "<div class='wrap'><img alt='[alt|esc_attr]'></div>", $result );
+		$this->assertCount( 1, $calls );
+		$this->assertSame( 'esc_attr', $calls[0]['default_helper'] );
+	}
+
+	public function test_apostrophe_does_not_swallow_tags_across_single_quoted_attrs() {
+		$calls = [];
+
+		// Apostrophe in prose plus Fluent Forms-style single-quoted class attributes.
+		$code = "Don't miss this. <div class='ff-el-group'>{@title}</div><span class='x'>{@body}</span>";
+
+		$result = pods_magic_tags_replace_callback( $code, $this->recording_callback( $calls ) );
+
+		$this->assertSame(
+			"Don't miss this. <div class='ff-el-group'>[title|]</div><span class='x'>[body|]</span>",
+			$result
+		);
+		$this->assertCount( 2, $calls );
+		$this->assertSame( '', $calls[0]['default_helper'] );
+		$this->assertSame( '', $calls[1]['default_helper'] );
 	}
 
 	public function test_real_esc_attr_callback_prevents_attribute_breakout() {

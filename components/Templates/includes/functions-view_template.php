@@ -371,21 +371,33 @@ function frontier_template_blocks( $atts, $code, $slug ) {
 	}
 	if ( $slug === 'pod_before_template' ) {
 		if ( ! isset( $pods_template_post_blocks['before'][ $atts['pod'] ] ) ) {
+			// Keep template context so nested [if]/[else] handlers can render.
+			$was_doing_template = pods_doing_template();
+			pods_doing_template( true );
+
 			$pods_template_post_blocks['before'][ $atts['pod'] ] = pods_do_shortcode(
 				frontier_decode_template( $code, $atts ), [
 					'if',
 					'else',
 				]
 			);
+
+			pods_doing_template( $was_doing_template );
 		}
 	} elseif ( $slug === 'pod_after_template' ) {
 		if ( ! isset( $pods_template_post_blocks['after'][ $atts['pod'] ] ) ) {
+			// Keep template context so nested [if]/[else] handlers can render.
+			$was_doing_template = pods_doing_template();
+			pods_doing_template( true );
+
 			$pods_template_post_blocks['after'][ $atts['pod'] ] = pods_do_shortcode(
 				frontier_decode_template( $code, $atts ), [
 					'if',
 					'else',
 				]
 			);
+
+			pods_doing_template( $was_doing_template );
 		}
 	}
 
@@ -418,7 +430,15 @@ function frontier_template_once_blocks( $atts, $code ) {
 	}
 	$frontier_once_hashes[] = $blockhash;
 
-	return pods_do_shortcode( frontier_decode_template( $code, $atts ), frontier_get_shortcodes() );
+	// Keep template context so nested frontier shortcodes can render.
+	$was_doing_template = pods_doing_template();
+	pods_doing_template( true );
+
+	$out = pods_do_shortcode( frontier_decode_template( $code, $atts ), frontier_get_shortcodes() );
+
+	pods_doing_template( $was_doing_template );
+
+	return $out;
 }
 
 /**
@@ -1017,5 +1037,13 @@ function frontier_end_template( $code, $base, $template, $pod ) {
 		unset( $pods_template_post_blocks['after'][ $pod->pod ] );
 	}
 
-	return pods_do_shortcode( $code, frontier_get_shortcodes() );
+	// Post-template shortcodes still need Pods template context after do_template() restores the flag.
+	$was_doing_template = pods_doing_template();
+	pods_doing_template( true );
+
+	$out = pods_do_shortcode( $code, frontier_get_shortcodes() );
+
+	pods_doing_template( $was_doing_template );
+
+	return $out;
 }

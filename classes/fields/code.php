@@ -44,6 +44,13 @@ class PodsField_Code extends PodsField {
 	/**
 	 * {@inheritdoc}
 	 */
+	public function always_allows_html(): bool {
+		return true;
+	}
+
+	/**
+	 * {@inheritdoc}
+	 */
 	public function options() {
 		return [
 			'output_options'              => [
@@ -77,6 +84,20 @@ class PodsField_Code extends PodsField {
 						'help'       => __( 'This sanitizes things like script tags and other content not normally allowed in WordPress content. It applies when output is sanitized directly. Disable this only if you trust users who will have access to enter content into this field.', 'pods' ),
 						'type'       => 'boolean',
 						'dependency' => true,
+					],
+					static::$type . '_allow_iframe'     => [
+						'label'      => __( 'Allow iFrames', 'pods' ),
+						'default'    => 1,
+						'help'       => __( 'Allow iframe markup (for example map embeds) when Sanitize HTML is enabled.', 'pods' ),
+						'type'       => 'boolean',
+						'depends-on' => [ static::$type . '_sanitize_html' => true ],
+					],
+					static::$type . '_allow_embed'      => [
+						'label'      => __( 'Allow Embeds', 'pods' ),
+						'default'    => 1,
+						'help'       => __( 'Allow embed markup when Sanitize HTML is enabled.', 'pods' ),
+						'type'       => 'boolean',
+						'depends-on' => [ static::$type . '_sanitize_html' => true ],
 					],
 					static::$type . '_allow_shortcode'  => [
 						'label'      => __( 'Allow Shortcodes', 'pods' ),

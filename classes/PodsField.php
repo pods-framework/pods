@@ -227,7 +227,7 @@ class PodsField {
 	 * Check if the field values are empty.
 	 *
 	 * @param array|mixed $values Field values.
-	 * @param boolean     $strict Whether to check if any of the values are non-empty in an array.
+	 * @param bool     $strict Whether to check if any of the values are non-empty in an array.
 	 *
 	 * @return bool
 	 *
@@ -686,7 +686,7 @@ class PodsField {
 	 * @param array|null      $options Field options.
 	 * @param array|null      $pod     Pod information.
 	 * @param int|string|null $id      Current item ID.
-	 * @param boolean         $in_form Whether we are in the form context.
+	 * @param bool         $in_form Whether we are in the form context.
 	 *
 	 * @return array Array of possible field data.
 	 *
@@ -897,6 +897,111 @@ class PodsField {
 	}
 
 	/**
+	 * Normalize field options to an array and fill missing keys from this field type's options() defaults.
+	 *
+	 * Walks nested boolean_group definitions. Does not invent keys that are not defined by this field type.
+	 *
+	 * @since 3.3.9.3
+	 *
+	 * @param array|object|null $options Field options.
+	 *
+	 * @return array Normalized options with UI defaults applied for missing keys.
+	 */
+	public function normalize_options( $options = null ) {
+		if ( null === $options || false === $options || '' === $options ) {
+			$options = [];
+		} elseif ( is_object( $options ) ) {
+			$options = (array) $options;
+		} elseif ( ! is_array( $options ) ) {
+			$options = (array) $options;
+		}
+
+		$defaults = $this->get_option_defaults_from_options();
+
+		foreach ( $defaults as $key => $default ) {
+			if ( ! array_key_exists( $key, $options ) ) {
+				$options[ $key ] = $default;
+			}
+		}
+
+		return $options;
+	}
+
+	/**
+	 * Extract default values from this field type's options() definitions.
+	 *
+	 * @since 3.3.9.3
+	 *
+	 * @return array Map of option name => default value.
+	 */
+	public function get_option_defaults_from_options() {
+		return $this->extract_defaults_from_option_definitions( (array) $this->options() );
+	}
+
+	/**
+	 * Recursively extract default values from field option definitions.
+	 *
+	 * @since 3.3.9.3
+	 *
+	 * @param array $definitions Option definitions from options().
+	 *
+	 * @return array Map of option name => default value.
+	 */
+	protected function extract_defaults_from_option_definitions( array $definitions ) {
+		$defaults = [];
+
+		foreach ( $definitions as $key => $settings ) {
+			if ( ! is_array( $settings ) ) {
+				continue;
+			}
+
+			if ( ! empty( $settings['boolean_group'] ) && is_array( $settings['boolean_group'] ) ) {
+				$defaults = array_merge(
+					$defaults,
+					$this->extract_defaults_from_option_definitions( $settings['boolean_group'] )
+				);
+			}
+
+			/*
+			 * Skip group wrappers (e.g. boolean_group containers) that nest other options.
+			 * Only treat entries with an explicit default as option defaults.
+			 */
+			if ( isset( $settings['boolean_group'] ) ) {
+				continue;
+			}
+
+			if ( array_key_exists( 'default', $settings ) ) {
+				$defaults[ $key ] = $settings['default'];
+			}
+		}
+
+		return $defaults;
+	}
+
+	/**
+	 * Strip HTML, strip shortcodes, and trim whitespace based on field options.
+	 *
+	 * Normalizes options and applies this field type's options() defaults for missing keys
+	 * before running the shared sanitization helpers used by pre_save and display.
+	 *
+	 * @since 3.3.9.3
+	 *
+	 * @param string|array      $value   Field value.
+	 * @param array|object|null $options Field options.
+	 *
+	 * @return string|array The cleaned field value.
+	 */
+	public function strip_and_trim( $value, $options = null ) {
+		$options = $this->normalize_options( $options );
+
+		$value = $this->strip_html( $value, $options );
+		$value = $this->strip_shortcodes( $value, $options );
+		$value = $this->trim_whitespace( $value, $options );
+
+		return $value;
+	}
+
+	/**
 	 * Strip HTML based on options.
 	 *
 	 * @param string|array $value   Field value.
@@ -917,10 +1022,14 @@ class PodsField {
 			return $value;
 		}
 
-		if ( $options ) {
-			$options = ( is_array( $options ) || is_object( $options ) ) ? $options : (array) $options;
+		$options = $this->normalize_options( $options );
 
-			// If not set, use the default.
+		if ( $options ) {
+
+			/*
+			 * If not set, use the default. This covers field types that do not define
+			 * a Sanitize HTML option in options() (e.g. html, link).
+			 */
 			if ( ! isset( $options[ static::$type . '_sanitize_html' ] ) ) {
 				$options[ static::$type . '_sanitize_html' ] = 1;
 			}
@@ -960,7 +1069,7 @@ class PodsField {
 	 */
 	public function maybe_sanitize_output( $value, $options = null ) {
 		// Maybe check for a sanitize output option.
-		$should_sanitize = null === $options || 1 === (int) pods_v( static::$type . '_sanitize_html', $options, 0 );
+		$should_sanitize = null === $options || 1 === (int) pods_v( static::$type . '_sanitize_html', $options, 1 );
 
 		/**
 		 * Allow filtering whether to sanitize the field value before output.
@@ -1038,21 +1147,31 @@ class PodsField {
 			return $value;
 		}
 
-		$trim       = true;
-		$trim_p_brs = false;
-		$trim_lines = false;
+		$trim             = true;
+		$trim_p_brs       = false;
+		$trim_lines       = false;
+		$trim_extra_lines = false;
 
 		if ( $options ) {
 			$options = ( is_array( $options ) || is_object( $options ) ) ? $options : (array) $options;
 
-			// Check if we should trim the content.
-			$trim = 1 === (int) pods_v( static::$type . '_trim', $options, 0 );
+			/*
+			 * Last-resort fallback is 1 when the field type never defined a Trim option
+			 * (e.g. heading/link). Prefer normalize_options() / strip_and_trim() so types
+			 * that define Trim get their options() default instead.
+			 */
+			$trim = 1 === (int) pods_v( static::$type . '_trim', $options, 1 );
 
 			// Check if we should remove the "p" tags that are empty or that only contain whitespace and "br" tags.
 			$trim_p_brs = 1 === (int) pods_v( static::$type . '_trim_p_brs', $options, 0 );
 
 			// Check if we should remove whitespace at the end of lines.
 			$trim_lines = 1 === (int) pods_v( static::$type . '_trim_lines', $options, 0 );
+
+			/*
+			 * Collapse 3+ blank lines to a maximum of 2 when enabled.
+			 */
+			$trim_extra_lines = 1 === (int) pods_v( static::$type . '_trim_extra_lines', $options, 0 );
 		}
 
 		if ( $trim_p_brs ) {
@@ -1069,6 +1188,14 @@ class PodsField {
 
 			// Remove 3+ consecutive blank lines.
 			$value = preg_replace( '/([\n\r]\s*[\n\r]\s*[\n\r])+/', "\n", $value );
+		}
+
+		if ( $trim_extra_lines ) {
+			/*
+			 * When there are 3+ blank lines, replace with a maximum of 2.
+			 */
+			$value = preg_replace( '/(\n[ \t]*){3,}/', "\n\n", $value );
+			$value = preg_replace( '/(\r\n[ \t]*){3,}/', "\r\n\r\n", $value );
 		}
 
 		if ( $trim ) {

@@ -13,5 +13,6 @@ on:
       - '.github/workflows/php-compatibility.yml'
 jobs:
   phpcs-compatibility:
+    if: ${{ !github.event.repository.private }}
     uses: pods-framework/.github/.github/workflows/php-compatibility.yml@main
     secrets: inherit

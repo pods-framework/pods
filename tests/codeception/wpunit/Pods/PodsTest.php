@@ -65,11 +65,17 @@ class PodsTest extends Pods_UnitTestCase {
 
 		$this->pod = pods( $this->pod_name );
 
+		/*
+		 * Use a custom capability type so roles like contributor (edit_posts) do not
+		 * automatically gain add/edit access to this non-public CPT via post caps.
+		 */
 		$this->non_public_pod_id = $api->save_pod( array(
-			'type'    => 'post_type',
-			'storage' => 'meta',
-			'name'    => $this->non_public_pod_name,
-			'public'  => 0,
+			'type'                   => 'post_type',
+			'storage'                => 'meta',
+			'name'                   => $this->non_public_pod_name,
+			'public'                 => 0,
+			'capability_type'        => 'custom',
+			'capability_type_custom' => $this->non_public_pod_name,
 		) );
 
 		$params = array(
@@ -153,6 +159,72 @@ class PodsTest extends Pods_UnitTestCase {
 	public function test_method_valid() {
 		$this->assertTrue( $this->pod->valid() );
 		$this->assertTrue( $this->pod->is_valid() );
+	}
+
+	/**
+	 * Array ID remains the public find() API.
+	 */
+	public function test_pods_with_array_id_runs_find() {
+		$pod = pods( $this->pod_name, [
+			'limit' => 1,
+		] );
+
+		$this->assertInstanceOf( Pods::class, $pod );
+		$this->assertTrue( $pod->valid() );
+		$this->assertSame( 1, (int) $pod->limit );
+	}
+
+	/**
+	 * @covers \Pods\Pod_Manager::get_pod
+	 */
+	public function test_pod_manager_rejects_invalid_item_id() {
+		$manager = pods_container( \Pods\Pod_Manager::class );
+		$result  = $manager->get_pod( [
+			'name' => $this->pod_name,
+			'id'   => 'SLEEP(5)',
+		] );
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'Invalid Pod item ID/slug.', $result->get_error_code() );
+	}
+
+	/**
+	 * @covers \Pods\Pod_Manager::get_pod
+	 */
+	public function test_pod_manager_rejects_spaced_and_sql_like_item_ids() {
+		$manager = pods_container( \Pods\Pod_Manager::class );
+
+		$spaced = $manager->get_pod( [
+			'name' => $this->pod_name,
+			'id'   => '1 2',
+		] );
+		$this->assertInstanceOf( \WP_Error::class, $spaced );
+
+		$sql_like = $manager->get_pod( [
+			'name' => $this->pod_name,
+			'id'   => '1;DROP',
+		] );
+		$this->assertInstanceOf( \WP_Error::class, $sql_like );
+	}
+
+	/**
+	 * null / '' skip the invalid-ID WP_Error path in Pod_Manager.
+	 *
+	 * @covers \Pods\Pod_Manager::get_pod
+	 */
+	public function test_pod_manager_allows_null_or_empty_string_item_id_without_error() {
+		$manager = pods_container( \Pods\Pod_Manager::class );
+
+		foreach ( [ null, '' ] as $empty_id ) {
+			$result = $manager->get_pod( [
+				'name' => $this->pod_name,
+				'id'   => $empty_id,
+			] );
+
+			$this->assertNotInstanceOf( \WP_Error::class, $result, 'Empty id should not return WP_Error: ' . var_export( $empty_id, true ) );
+			$this->assertInstanceOf( Pods::class, $result );
+			$this->assertTrue( $result->valid() );
+		}
 	}
 
 	public function test_method_valid_invalid() {

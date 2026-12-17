@@ -15,6 +15,7 @@ return array(
    'Pods\Prefixed\lucatume\DI52\Builders\Resolver' => $strauss_src . '/lucatume/di52/src/Builders/Resolver.php',
    'Pods\Prefixed\lucatume\DI52\Builders\ClassBuilder' => $strauss_src . '/lucatume/di52/src/Builders/ClassBuilder.php',
    'Pods\Prefixed\lucatume\DI52\Builders\ClosureBuilder' => $strauss_src . '/lucatume/di52/src/Builders/ClosureBuilder.php',
+   'Pods\Prefixed\lucatume\DI52\Builders\ArrayBuilder' => $strauss_src . '/lucatume/di52/src/Builders/ArrayBuilder.php',
    'Pods\Prefixed\lucatume\DI52\Builders\ReinitializableBuilderInterface' => $strauss_src . '/lucatume/di52/src/Builders/ReinitializableBuilderInterface.php',
    'Pods\Prefixed\lucatume\DI52\Builders\Parameter' => $strauss_src . '/lucatume/di52/src/Builders/Parameter.php',
    'Pods\Prefixed\lucatume\DI52\Builders\CallableBuilder' => $strauss_src . '/lucatume/di52/src/Builders/CallableBuilder.php',

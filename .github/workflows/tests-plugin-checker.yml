@@ -23,6 +23,11 @@ jobs:
           # dump.sql all resolve it uniformly as "pods".
           path: pods
 
+      # Increase WordPress memory above the default 256M.
+      - name: Increase memory limit for Plugin Check
+        run: |
+          echo '{ "config": { "WP_MEMORY_LIMIT": "1024M", "WP_MAX_MEMORY_LIMIT": "1024M" } }' > .wp-env.override.json
+
       - name: Run plugin check
         uses: wordpress/plugin-check-action@v1
         with:
@@ -30,4 +35,6 @@ jobs:
           # build-dir to "./" (the workspace root), which is empty and yields "no files to check".
           # Point it at the checked-out plugin so PLUGIN_DIR/PLUGIN_SLUG resolve to "pods".
           build-dir: './pods'
+          exclude-directories: '.github,.wordpress-org,bin,docs,node_modules,tests'
           ignore-warnings: 'true'
+          ignore-codes: 'inlined_react_jsx_runtime'

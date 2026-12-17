@@ -910,6 +910,9 @@ class PodsField {
 	public function normalize_options( $options = null ) {
 		if ( null === $options || false === $options || '' === $options ) {
 			$options = [];
+		} elseif ( $options instanceof Field || $options instanceof Value_Field ) {
+			// These objects store options in protected $args so we need to extract them.
+			$options = $options->get_args();
 		} elseif ( is_object( $options ) ) {
 			$options = (array) $options;
 		} elseif ( ! is_array( $options ) ) {

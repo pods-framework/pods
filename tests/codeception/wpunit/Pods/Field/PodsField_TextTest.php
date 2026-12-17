@@ -2,6 +2,8 @@
 
 namespace Pods_Unit_Tests\Pods\Field;
 
+use Pods\API\Whatsit\Value_Field;
+use Pods\Whatsit\Field;
 use Pods_Unit_Tests\Pods_UnitTestCase;
 use PodsField_Text;
 
@@ -356,6 +358,52 @@ class PodsField_TextTest extends Pods_UnitTestCase {
 		$this->assertIsArray( $options );
 		$this->assertSame( 100, $options['text_max_length'] );
 		$this->assertSame( 0, $options['text_allow_html'] );
+	}
+
+	/**
+	 * @covers  PodsField_Text::normalize_options
+	 * @depends test_method_exists_normalize_options
+	 */
+	public function test_method_normalize_options_whatsit_field_preserves_args() {
+		$field_options = new Field(
+			[
+				'name'            => 'plain_text',
+				'type'            => 'text',
+				'text_max_length' => 100,
+				'text_allow_html' => 1,
+			]
+		);
+
+		$options = $this->field->normalize_options( $field_options );
+
+		$this->assertIsArray( $options );
+		$this->assertSame( 100, $options['text_max_length'] );
+		$this->assertSame( 1, $options['text_allow_html'] );
+		$this->assertSame( 1, $options['text_sanitize_html'] );
+	}
+
+	/**
+	 * @covers  PodsField_Text::normalize_options
+	 * @depends test_method_exists_normalize_options
+	 */
+	public function test_method_normalize_options_value_field_preserves_args() {
+		$field_options = new Value_Field(
+			new Field(
+				[
+					'name'            => 'plain_text',
+					'type'            => 'text',
+					'text_max_length' => 100,
+					'text_allow_html' => 1,
+				]
+			)
+		);
+
+		$options = $this->field->normalize_options( $field_options );
+
+		$this->assertIsArray( $options );
+		$this->assertSame( 100, $options['text_max_length'] );
+		$this->assertSame( 1, $options['text_allow_html'] );
+		$this->assertSame( 1, $options['text_sanitize_html'] );
 	}
 
 	/**

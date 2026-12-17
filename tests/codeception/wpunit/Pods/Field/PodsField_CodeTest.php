@@ -267,4 +267,27 @@ class PodsField_CodeTest extends Pods_UnitTestCase {
 
 		$this->assertEquals( 'abc', $result );
 	}
+
+	/**
+	 * @covers PodsField_Code::maybe_sanitize_output
+	 */
+	public function test_maybe_sanitize_output_preserves_object_type_with_iframe_allowlist() {
+		$value       = new class() {
+			public $html = '<iframe src="https://maps.example/embed"></iframe><script>alert(1)</script>';
+		};
+		$value_class = get_class( $value );
+
+		$result = $this->field->maybe_sanitize_output(
+			$value,
+			[
+				'code_sanitize_html' => 1,
+				'code_allow_iframe'  => 1,
+			]
+		);
+
+		$this->assertInstanceOf( $value_class, $result );
+		$this->assertStringContainsString( '<iframe', $result->html );
+		$this->assertStringNotContainsString( '<script>', $result->html );
+		$this->assertStringNotContainsString( 'alert(1)', $result->html );
+	}
 }

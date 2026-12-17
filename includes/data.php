@@ -1770,18 +1770,16 @@ function pods_magic_tags_replace_callback( $code, $callback, $in_attr_helper = '
 
 	$result = preg_replace_callback( $regex, $replace_attr_or_tag, $code );
 
-	// If PCRE fails, fall back to simple bare-tag replacement so templates are not wiped.
+	/*
+	 * If attribute-aware PCRE fails (e.g. resource limit), return the original template.
+	 * Do not fall back to bare-tag replacement without attribute context — that can skip
+	 * esc_attr and enable XSS for tags that sit inside HTML attributes.
+	 */
 	if ( null === $result ) {
-		$result = preg_replace_callback(
-			'/{@(.*?)}/s',
-			static function ( $tag ) use ( $callback ) {
-				return (string) call_user_func( $callback, isset( $tag[1] ) ? $tag[1] : '', '' );
-			},
-			$code
-		);
+		return $code;
 	}
 
-	return null === $result ? $code : $result;
+	return $result;
 }
 
 /**

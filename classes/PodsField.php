@@ -1184,18 +1184,20 @@ class PodsField {
 				return wp_kses_post_deep( $value );
 			}
 
-			$is_object = is_object( $value );
-			$value     = (array) $value;
+			/*
+			 * Use map_deep() so nested object types are preserved (unlike casting to
+			 * stdClass via (array)/(object)), matching wp_kses_post_deep() behavior.
+			 */
+			return map_deep(
+				$value,
+				function ( $leaf ) use ( $allowed ) {
+					if ( ! is_string( $leaf ) ) {
+						return $leaf;
+					}
 
-			foreach ( $value as $k => $v ) {
-				if ( is_string( $v ) ) {
-					$value[ $k ] = $this->sanitize_html_with_allowed_tags( $v, $allowed );
-				} elseif ( is_array( $v ) || is_object( $v ) ) {
-					$value[ $k ] = $this->maybe_sanitize_output( $v, $options );
+					return $this->sanitize_html_with_allowed_tags( $leaf, $allowed );
 				}
-			}
-
-			return $is_object ? (object) $value : $value;
+			);
 		}
 
 		return $value;

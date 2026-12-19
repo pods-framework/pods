@@ -1207,6 +1207,21 @@ class AccessTest extends Pods_UnitTestCase {
 		$this->assertTrue( pods_access_sql_fragment_disallow_post_status( true, '"post_status"="publish"', 'WHERE', [], (object) [ 'from' => 'dynamic-embed' ] ) );
 	}
 
+	public function test_pods_access_sql_fragment_disallow_post_status_allows_multi_status_for_editor_with_object_info() {
+		$editor_id = $this->factory()->user->create( [ 'role' => 'editor' ] );
+		wp_set_current_user( $editor_id );
+
+		$info = [
+			'object_type' => 'post_type',
+			'object_name' => 'post',
+		];
+
+		$sql = "`t`.`post_status` IN ( 'publish', 'private', 'draft', 'pending', 'future' )";
+
+		$this->assertTrue( pods_access_sql_fragment_disallow_post_status( true, $sql, 'WHERE', $info, (object) [ 'from' => 'pick/get_object_data' ] ) );
+		$this->assertFalse( pods_access_sql_fragment_disallow_post_status( true, $sql, 'WHERE', [], (object) [ 'from' => 'pick/get_object_data' ] ) );
+	}
+
 	public function test_pods_access_sql_fragment_is_allowed_allows_simple_clauses() {
 		$this->assertTrue( pods_access_sql_fragment_is_allowed( 'post_title', 'SELECT', [], (object) [ 'from' => 'dynamic-embed' ] ) );
 		$this->assertTrue( pods_access_sql_fragment_is_allowed( 'menu_order ASC', 'ORDER BY', [], (object) [ 'from' => 'dynamic-embed' ] ) );

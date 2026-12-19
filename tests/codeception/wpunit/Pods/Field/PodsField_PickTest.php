@@ -258,4 +258,81 @@ class PodsField_PickTest extends Pods_UnitTestCase {
 		$this->assertNotContains( $private_id, $ids );
 	}
 
+	/**
+	 * Editors with edit_posts must still receive relationship options when the field
+	 * is set to Any Status. Without fragment_info on select(), the multi-status WHERE
+	 * generated for editors is rejected and the list is empty.
+	 *
+	 * @covers ::get_object_data
+	 */
+	public function test_get_object_data_allows_any_status_list_for_editor() {
+		$api = pods_api();
+
+		$pod_name = 'test_pick_editor_status';
+		$pod_id   = $api->save_pod( [
+			'type'    => 'post_type',
+			'storage' => 'meta',
+			'name'    => $pod_name,
+			'public'  => 1,
+		] );
+
+		$this->assertIsInt( $pod_id );
+
+		$api->save_field( [
+			'pod_id'             => $pod_id,
+			'name'               => 'related_posts',
+			'type'               => 'pick',
+			'pick_object'        => 'post_type',
+			'pick_val'           => $pod_name,
+			'pick_format_type'   => 'multi',
+			'pick_format_multi'  => 'list',
+			'pick_post_status'   => [ '_pods_any' ],
+		] );
+
+		pods_init()->setup_content_types( true );
+
+		$pod = pods( $pod_name );
+
+		wp_set_current_user( 1 );
+
+		$draft_id   = $pod->add( [
+			'post_title'  => 'Editor Draft Title XYZ',
+			'post_status' => 'draft',
+		] );
+		$publish_id = $pod->add( [
+			'post_title'  => 'Editor Public Title XYZ',
+			'post_status' => 'publish',
+		] );
+
+		$this->assertIsInt( $draft_id );
+		$this->assertIsInt( $publish_id );
+
+		$editor_id = $this->factory()->user->create( [ 'role' => 'editor' ] );
+		wp_set_current_user( $editor_id );
+
+		$items = $this->field->get_object_data( [
+			'name'        => 'related_posts',
+			'value'       => [ $draft_id, $publish_id ],
+			'options'     => $pod->fields()['related_posts'],
+			'pod'         => $pod->pod_data,
+			'id'          => 0,
+			'context'     => 'input',
+			'data_params' => (object) [],
+			'page'        => 1,
+			'limit'       => 30,
+		] );
+
+		$ids = [];
+
+		foreach ( (array) $items as $item ) {
+			if ( is_array( $item ) && isset( $item['id'] ) ) {
+				$ids[] = (int) $item['id'];
+			}
+		}
+
+		$this->assertNotEmpty( $ids );
+		$this->assertContains( $publish_id, $ids );
+		$this->assertContains( $draft_id, $ids );
+	}
+
 }

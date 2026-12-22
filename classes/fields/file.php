@@ -396,6 +396,14 @@ class PodsField_File extends PodsField {
 	/**
 	 * Determine whether someone has access to upload/browse for a file field in general.
 	 *
+	 * Governing wp-config constants, each honored only when defined:
+	 * - PODS_DISABLE_FILE_UPLOAD (bool): disables file uploads via Pods entirely.
+	 * - PODS_UPLOAD_REQUIRE_LOGIN (bool|string): true requires a logged-in user;
+	 *   a string is treated as a capability that uploaders must have.
+	 * - PODS_DISABLE_FILE_BROWSER (bool): disables the file browser.
+	 * - PODS_FILES_REQUIRE_LOGIN (bool|string): same true/string semantics as
+	 *   PODS_UPLOAD_REQUIRE_LOGIN, applied to browsing existing files.
+	 *
 	 * @return bool Whether someone has access to upload/browse for a file field in general.
 	 */
 	public function has_access_to_upload_browse(): bool {

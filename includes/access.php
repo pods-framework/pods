@@ -1495,6 +1495,16 @@ function pods_get_access_user_notice( array $args, bool $force_message = false, 
 /**
  * Determine whether SQL clauses can be used with dynamic features.
  *
+ * Resolution order, highest precedence first:
+ * 1. The PODS_DISABLE_SHORTCODE_SQL constant, negated (it is a "disable" switch).
+ * 2. The PODS_DYNAMIC_FEATURES_ALLOW_SQL_CLAUSES constant.
+ * 3. The dynamic_features_allow_sql_clauses site setting (Dynamic Features
+ *    settings), which defaults to 'simple' on sites predating 3.1.0 and to
+ *    '0' (disabled) otherwise.
+ *
+ * Accepted values: '0' (disabled), 'simple' (SELECT, WHERE, and ORDER BY
+ * clauses only), and 'all' (unrestricted, inclusive of 'simple').
+ *
  * @since 3.1.0
  *
  * @param null|string $clause_type The clause type to check if allowed, if null used then it checks if any clauses are allowed.

@@ -1337,6 +1337,12 @@ class PodsForm {
 	/**
 	 * Save the value to the DB
 	 *
+	 * This method is a dispatcher: it does not check nonces or capabilities
+	 * itself. Request-level authorization is enforced by the calling context
+	 * (e.g. Pods_API::save_pod_item(), which form processing and post saves
+	 * route through), so any new entry point that calls save() directly must
+	 * enforce its own nonce and capability checks first.
+	 *
 	 * @param string $type
 	 * @param mixed  $value
 	 * @param int    $id

@@ -1311,6 +1311,9 @@ function pods_query_arg( $array = null, $allowed = null, $excluded = null, $url 
 		}
 	}//end if
 
+	// Encode kept values so add_query_arg does not leave raw [ ] in URLs.
+	$query_args = pods_query_arg_encode_values( $query_args );
+
 	if ( null === $url ) {
 		$url = add_query_arg( $query_args );
 	} else {
@@ -1318,6 +1321,31 @@ function pods_query_arg( $array = null, $allowed = null, $excluded = null, $url 
 	}
 
 	return $url;
+}
+
+/**
+ * URL-encode query arg values for pods_query_arg(), leaving removal markers alone.
+ *
+ * @since 3.3.9.6
+ *
+ * @param array $query_args Query arguments to encode.
+ *
+ * @return array Query arguments with string values encoded.
+ */
+function pods_query_arg_encode_values( array $query_args ): array {
+	foreach ( $query_args as $key => $val ) {
+		if ( false === $val || null === $val ) {
+			continue;
+		}
+
+		if ( is_array( $val ) ) {
+			$query_args[ $key ] = pods_query_arg_encode_values( $val );
+		} elseif ( is_string( $val ) ) {
+			$query_args[ $key ] = rawurlencode( $val );
+		}
+	}
+
+	return $query_args;
 }
 
 /**
@@ -1828,10 +1856,31 @@ function pods_evaluate_tags_sql( $statement, $args = array() ) {
 		}
 	}
 
-	$evaluated = pods_prepare_sql( $statement, $keys, $values );
+	/*
+	 * Check the raw (unprepared) substitution for sensitive columns. Empty magic tags can
+	 * otherwise stitch identifier fragments into sensitive column names; prepared SQL may
+	 * quote those empty values and hide the column name from later checks.
+	 */
+	$raw_forms_sensitive_column = false;
 
-	if ( null === $evaluated ) {
+	if ( ! empty( $keys ) ) {
+		$raw_substituted = $statement;
+
+		foreach ( $keys as $index => $key ) {
+			$raw_substituted = str_replace( $key, (string) $values[ $index ], $raw_substituted );
+		}
+
+		$raw_forms_sensitive_column = pods_access_sql_fragment_has_sensitive_column( $raw_substituted );
+	}
+
+	if ( $raw_forms_sensitive_column ) {
 		$evaluated = '';
+	} else {
+		$evaluated = pods_prepare_sql( $statement, $keys, $values );
+
+		if ( null === $evaluated ) {
+			$evaluated = '';
+		}
 	}
 
 	/**
@@ -2169,8 +2218,8 @@ function pods_prepare_sql( $statement, $keys, $values ) {
 	 * Using PHP nowdoc so the pattern is raw and doesn't make it difficult to read with the PHP string escaping.
 	 */
 	$quoted_literals_pattern = <<<'PATTERN'
-	'(?:[^'\\]|\\.|'')*'|"(?:[^"\\]|\\.|"")*"
-	PATTERN;
+'(?:[^'\\]|\\.|'')*'|"(?:[^"\\]|\\.|"")*"
+PATTERN;
 
 	$regex = '/' . $quoted_literals_pattern . '|' . $tags_regex . '/s';
 
@@ -2260,6 +2309,101 @@ function pods_prepare_sql( $statement, $keys, $values ) {
 }
 
 /**
+ * Strip tags from a string or each string in an array.
+ *
+ * @since 3.3.9.6
+ *
+ * @param mixed $value Value to strip tags from.
+ *
+ * @return mixed
+ */
+function pods_strip_all_tags( $value ) {
+	if ( is_array( $value ) ) {
+		foreach ( $value as $key => $item ) {
+			$value[ $key ] = pods_strip_all_tags( $item );
+		}
+
+		return $value;
+	}
+
+	if ( is_scalar( $value ) && null !== $value ) {
+		return wp_strip_all_tags( (string) $value );
+	}
+
+	return $value;
+}
+
+/**
+ * Run wp_kses_post on a string or each string in an array.
+ *
+ * @since 3.3.9.6
+ *
+ * @param mixed  $value   Value to sanitize.
+ * @param string $context Sanitization context: `post` (default) or `template`.
+ *
+ * @return mixed
+ */
+function pods_kses_post( $value, string $context = 'post' ) {
+	if ( is_array( $value ) ) {
+		foreach ( $value as $key => $item ) {
+			$value[ $key ] = pods_kses_post( $item, $context );
+		}
+
+		return $value;
+	}
+
+	if ( is_scalar( $value ) && null !== $value && ! is_bool( $value ) ) {
+		$value = (string) $value;
+
+		if ( 'template' === $context ) {
+			// Remove script blocks (tags + content); keep style for template CSS.
+			$value = preg_replace( '#<script[^>]*>.*?</script>#is', '', $value );
+
+			if ( null === $value ) {
+				$value = '';
+			}
+
+			$allowed_html = wp_kses_allowed_html( 'post' );
+
+			if ( ! isset( $allowed_html['style'] ) ) {
+				$allowed_html['style'] = [
+					'type'  => true,
+					'media' => true,
+					'id'    => true,
+					'class' => true,
+				];
+			}
+
+			/**
+			 * Filter the allowed HTML for Pods shortcode template output.
+			 *
+			 * @since 3.3.9.6
+			 *
+			 * @param array  $allowed_html Allowed HTML tags and attributes for wp_kses().
+			 * @param string $value        Template output being sanitized.
+			 */
+			$allowed_html = (array) apply_filters( 'pods_shortcode_template_allowed_html', $allowed_html, $value );
+
+			// Restrict the filtered allowlist to safe tags.
+			unset( $allowed_html['script'], $allowed_html['noscript'] );
+
+			return wp_kses( $value, $allowed_html );
+		}
+
+		// Remove script/style blocks (tags + content) before kses.
+		$value = preg_replace( '#<(script|style)[^>]*>.*?</\1>#is', '', $value );
+
+		if ( null === $value ) {
+			$value = '';
+		}
+
+		return wp_kses_post( $value );
+	}
+
+	return $value;
+}
+
+/**
  * Split an array into human readable text (Item, Item, and Item)
  *
  * @param array  $value
@@ -2329,6 +2473,8 @@ function pods_serial_comma( $value, $field = null, $fields = null, $and = null, 
 							$separator = ', ';
 						}
 
+						$separator = pods_kses_post( $separator );
+
 						$params->and       = $separator;
 						$params->separator = $separator;
 					break;
@@ -2358,11 +2504,11 @@ function pods_serial_comma( $value, $field = null, $fields = null, $and = null, 
 	}//end if
 
 	if ( $simple && $params->field && ! is_array( $value ) && '' !== $value && null !== $value ) {
-		$value = PodsForm::field_method( 'pick', 'simple_value', $params->field->get_name(), $value, $params->field );
+		$value = pods_strip_all_tags( PodsForm::field_method( 'pick', 'simple_value', $params->field->get_name(), $value, $params->field ) );
 	}
 
 	if ( ! is_array( $value ) ) {
-		return $value;
+		return pods_kses_post( $value );
 	}
 
 	$value = pods_access_bleep_data( $value );
@@ -2414,7 +2560,7 @@ function pods_serial_comma( $value, $field = null, $fields = null, $and = null, 
 	}
 
 	if ( $simple && ! is_array( $last ) && '' !== $last && null !== $last ) {
-		$last = PodsForm::field_method( 'pick', 'simple_value', $params->field['name'], $last, $params->field );
+		$last = pods_strip_all_tags( PodsForm::field_method( 'pick', 'simple_value', $params->field['name'], $last, $params->field ) );
 	}
 
 	if ( is_array( $last ) ) {
@@ -2431,16 +2577,18 @@ function pods_serial_comma( $value, $field = null, $fields = null, $and = null, 
 
 	if ( ! empty( $value ) ) {
 		if ( null !== $params->field_index && isset( $original_value[ $params->field_index ] ) ) {
-			return $original_value[ $params->field_index ];
+			return pods_kses_post( $original_value[ $params->field_index ] );
 		} elseif ( null !== $params->field_index && isset( $value[ $params->field_index ] ) ) {
-			return $value[ $params->field_index ];
-		} elseif ( ! is_array( $value ) ) {
+			return pods_kses_post( $value[ $params->field_index ] );
+		}
+
+		if ( ! is_array( $value ) ) {
 			$value = array( $value );
 		}
 
 		foreach ( $value as $k => $v ) {
 			if ( $simple && ! is_array( $v ) && '' !== $v && null !== $v ) {
-				$v = PodsForm::field_method( 'pick', 'simple_value', $params->field['name'], $v, $params->field );
+				$v = pods_strip_all_tags( PodsForm::field_method( 'pick', 'simple_value', $params->field['name'], $v, $params->field ) );
 			}
 
 			if ( is_array( $v ) ) {
@@ -2496,6 +2644,13 @@ function pods_serial_comma( $value, $field = null, $fields = null, $and = null, 
 	}//end if
 
 	$value = trim( (string) $value, $params->separator . ' ' );
+
+	$value = pods_kses_post( $value );
+
+	// Replace the basic & signs that wp_kses_post encodes.
+	if ( ' & ' === $params->and ) {
+		$value = str_replace( ' &amp; ', ' & ', $value );
+	}
 
 	/**
 	 * Allow filtering the final serial comma value string.

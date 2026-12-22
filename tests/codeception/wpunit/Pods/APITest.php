@@ -227,6 +227,38 @@ class APITest extends Pods_UnitTestCase {
 	}
 
 	/**
+	 * @covers PodsAPI::save_pod
+	 */
+	public function test_save_pod_rejects_post_type_name_longer_than_20_characters() {
+		$this->expectException( Exception::class );
+		$this->expectExceptionMessage( 'exceeds the WordPress limit of 20 characters' );
+
+		$this->api->save_pod(
+			[
+				'storage' => 'meta',
+				'type'    => 'post_type',
+				'name'    => 'this_name_is_way_too_long',
+			]
+		);
+	}
+
+	/**
+	 * @covers PodsAPI::save_pod
+	 */
+	public function test_save_pod_rejects_taxonomy_name_longer_than_32_characters() {
+		$this->expectException( Exception::class );
+		$this->expectExceptionMessage( 'exceeds the WordPress limit of 32 characters' );
+
+		$this->api->save_pod(
+			[
+				'storage' => 'meta',
+				'type'    => 'taxonomy',
+				'name'    => 'this_taxonomy_name_is_way_too_long_for_wp',
+			]
+		);
+	}
+
+	/**
 	 * @covers PodsAPI::save_field
 	 */
 	public function test_save_field_blocks_wp_user_reserved_keyword_for_user_pod() {

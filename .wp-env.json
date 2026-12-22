@@ -1,0 +1,11 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/wp-env.json",
+	"plugins": [
+		"."
+	],
+	"mappings": {
+		"wp-content/mu-plugins/pods-e2e-classic-cpt.php": "./tests/e2e/mu-plugins/pods-e2e-classic-cpt.php",
+		"wp-content/mu-plugins/pods-e2e-enable-view-feature.php": "./tests/e2e/mu-plugins/pods-e2e-enable-view-feature.php"
+	},
+	"testsEnvironment": false
+}

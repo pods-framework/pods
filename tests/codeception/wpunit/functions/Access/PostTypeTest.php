@@ -619,6 +619,30 @@ class PostTypeTest extends Pods_UnitTestCase {
 		) );
 	}
 
+	/**
+	 * Core pages are public in WordPress but not publicly_queryable; treat them as public.
+	 */
+	public function test_pods_is_type_public_returns_true_for_page() {
+		$this->assertTrue( pods_is_type_public(
+			[
+				'object_type' => 'post_type',
+				'object_name' => 'page',
+			]
+		) );
+	}
+
+	/**
+	 * Attachments are publicly_queryable but not public; keep them non-public for embeds.
+	 */
+	public function test_pods_is_type_public_returns_false_for_attachment() {
+		$this->assertFalse( pods_is_type_public(
+			[
+				'object_type' => 'post_type',
+				'object_name' => 'attachment',
+			]
+		) );
+	}
+
 	public function test_pods_is_type_public_returns_false_for_non_public_type() {
 		$this->assertFalse( pods_is_type_public(
 			[

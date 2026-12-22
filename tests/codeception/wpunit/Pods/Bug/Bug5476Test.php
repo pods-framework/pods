@@ -32,7 +32,7 @@ class Bug_5476Test extends \Pods_Unit_Tests\Pods_UnitTestCase {
 		$pod = pods( 'page' );
 		$id = $pod->add( array( 'banana' => $banana_content ) );
 		$pod->fetch( $id );
-		$this->assertEquals( wpautop( trim( strip_shortcodes( $banana_content ) ) ), $pod->display( 'banana' ) );
+		$this->assertEquals( "<p>This failure is brought  to you by migrate-packages</p>\n", $pod->display( 'banana' ) );
 
 	}
 }

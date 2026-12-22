@@ -263,7 +263,9 @@ class PodsField_DateTime extends PodsField {
 
 		$is_empty = false;
 
-		$value = trim( $value );
+		if ( is_string( $value ) ) {
+			$value = trim( $value );
+		}
 
 		if ( empty( $value ) || in_array( $value, [ '0000-00-00', '0000-00-00 00:00:00' ], true ) ) {
 			$is_empty = true;

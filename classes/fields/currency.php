@@ -269,6 +269,10 @@ class PodsField_Currency extends PodsField_Number {
 			$currency = pods_v( static::$type . '_format_sign', $options );
 		}
 
+		if ( null === $value ) {
+			return parent::validate( $value, $name, $options, $fields, $pod, $id, $params );
+		}
+
 		$currency_sign   = static::$currencies[ $currency ]['sign'];
 		$currency_entity = static::$currencies[ $currency ]['entity'];
 
@@ -281,7 +285,7 @@ class PodsField_Currency extends PodsField_Number {
 				html_entity_decode( $currency_entity, ENT_COMPAT ),
 			],
 			'',
-			$value
+			(string) $value
 		);
 
 		return parent::validate( $value, $name, $options, $fields, $pod, $id, $params );
@@ -299,6 +303,10 @@ class PodsField_Currency extends PodsField_Number {
 			$currency = pods_v( static::$type . '_format_sign', $options );
 		}
 
+		if ( null === $value ) {
+			return parent::pre_save( $value, $id, $name, $options, $fields, $pod, $params );
+		}
+
 		$currency_sign   = static::$currencies[ $currency ]['sign'];
 		$currency_entity = static::$currencies[ $currency ]['entity'];
 
@@ -311,7 +319,7 @@ class PodsField_Currency extends PodsField_Number {
 				html_entity_decode( $currency_entity, ENT_COMPAT ),
 			],
 			'',
-			$value
+			(string) $value
 		);
 
 		// Remove trailing dash only from the end of the string.

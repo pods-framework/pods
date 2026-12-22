@@ -1005,6 +1005,15 @@ class PodsField_Pick extends PodsField {
 
 		$display_format = pods_v( static::$type . '_display_format_multi', $options, 'default' );
 
+		// Escape label text before wrapping in list/separator markup.
+		if ( is_array( $value ) ) {
+			$value = array_map( static function ( $item ) {
+				return is_scalar( $item ) ? wp_kses_post( (string) $item ) : $item;
+			}, $value );
+		} elseif ( is_scalar( $value ) && null !== $value ) {
+			$value = wp_kses_post( (string) $value );
+		}
+
 		switch ( $display_format ) {
 			case 'ul':
 			case 'ol':

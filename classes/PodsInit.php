@@ -1610,8 +1610,20 @@ class PodsInit {
 
 			$options = self::object_label_fix( $options, 'taxonomy', $taxonomy );
 
-			// Max length for taxonomies are 32 characters
-			$taxonomy = substr( $taxonomy, 0, 32 );
+			// Max length for taxonomies are 32 characters.
+			$original_taxonomy = $taxonomy;
+			$taxonomy          = substr( $taxonomy, 0, 32 );
+
+			if ( $original_taxonomy !== $taxonomy ) {
+				pods_debug_log(
+					sprintf(
+						// translators: %1$s is the original taxonomy name, %2$s is the truncated name.
+						'Taxonomy name "%1$s" exceeds the WordPress limit of 32 characters and was truncated to "%2$s" during registration.',
+						$original_taxonomy,
+						$taxonomy
+					)
+				);
+			}
 
 			/**
 			 * Allow filtering of taxonomy options per taxonomy.
@@ -1667,8 +1679,20 @@ class PodsInit {
 
 			$options = self::object_label_fix( $options, 'post_type', $post_type );
 
-			// Max length for post types are 20 characters
-			$post_type = substr( $post_type, 0, 20 );
+			// Max length for post types are 20 characters.
+			$original_post_type = $post_type;
+			$post_type          = substr( $post_type, 0, 20 );
+
+			if ( $original_post_type !== $post_type ) {
+				pods_debug_log(
+					sprintf(
+						// translators: %1$s is the original post type name, %2$s is the truncated name.
+						'Post Type name "%1$s" exceeds the WordPress limit of 20 characters and was truncated to "%2$s" during registration.',
+						$original_post_type,
+						$post_type
+					)
+				);
+			}
 
 			/**
 			 * Allow filtering of post type options per post type.

@@ -36,5 +36,8 @@ jobs:
           # Point it at the checked-out plugin so PLUGIN_DIR/PLUGIN_SLUG resolve to "pods".
           build-dir: './pods'
           exclude-directories: '.github,.wordpress-org,bin,docs,node_modules,tests'
+          # Plugin Check does not honor .distignore. Exclude root tooling/dotfiles that are already
+          # omitted from release zips (otherwise file_type/hidden_files fails on them in CI).
+          exclude-files: '.wp-env.json,.wp-env.override.json,.distignore,.editorconfig,.eslintignore,.eslintrc.json,.gitattributes,.gitignore,.nvmrc,.phpcs.compat.xml,.phpcs.xml,.phpstorm.meta.php,.scrutinizer.yml'
           ignore-warnings: 'true'
           ignore-codes: 'inlined_react_jsx_runtime'

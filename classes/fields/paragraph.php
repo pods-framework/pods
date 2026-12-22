@@ -202,29 +202,30 @@ class PodsField_Paragraph extends PodsField {
 		$value = $this->strip_and_trim( $value, $options );
 
 		if ( 1 === (int) pods_v( static::$type . '_oembed', $options ) ) {
+			/** @var WP_Embed $embed */
 			$embed = $GLOBALS['wp_embed'];
-			$value = $embed->run_shortcode( $value );
+			$value = $embed->run_shortcode( (string) $value );
 			$value = $embed->autoembed( $value );
 		}
 
 		if ( 1 === (int) pods_v( static::$type . '_wptexturize', $options ) ) {
-			$value = wptexturize( $value );
+			$value = wptexturize( (string) $value );
 		}
 
 		if ( 1 === (int) pods_v( static::$type . '_convert_chars', $options ) ) {
-			$value = convert_chars( $value );
+			$value = convert_chars( (string) $value );
 		}
 
 		if ( 1 === (int) pods_v( static::$type . '_wpautop', $options ) ) {
-			$value = wpautop( $value );
+			$value = wpautop( (string) $value );
 		}
 
 		if ( 1 === (int) pods_v( static::$type . '_allow_shortcode', $options ) ) {
 			if ( 1 === (int) pods_v( static::$type . '_wpautop', $options ) ) {
-				$value = shortcode_unautop( $value );
+				$value = shortcode_unautop( (string) $value );
 			}
 
-			$value = do_shortcode( $value );
+			$value = do_shortcode( (string) $value );
 		}
 
 		/**

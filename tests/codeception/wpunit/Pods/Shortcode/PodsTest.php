@@ -44,6 +44,21 @@ class PodsTest extends Pods_UnitTestCase {
 	protected $non_public_pod;
 
 	/**
+	 * @var string
+	 */
+	protected $public_cpt_pod_name = 'test_pods_public_cpt';
+
+	/**
+	 * @var int
+	 */
+	protected $public_cpt_pod_id = 0;
+
+	/**
+	 * @var Pods
+	 */
+	protected $public_cpt_pod;
+
+	/**
 	 *
 	 */
 	public function setUp(): void {
@@ -83,6 +98,21 @@ class PodsTest extends Pods_UnitTestCase {
 		$api->save_field( $params );
 
 		$this->non_public_pod = pods( $this->non_public_pod_name );
+
+		$this->public_cpt_pod_id = $api->save_pod( array(
+			'type'    => 'post_type',
+			'storage' => 'meta',
+			'name'    => $this->public_cpt_pod_name,
+			'public'  => 1,
+		) );
+
+		$api->save_field( array(
+			'pod_id' => $this->public_cpt_pod_id,
+			'name'   => 'secret_number',
+			'type'   => 'number',
+		) );
+
+		$this->public_cpt_pod = pods( $this->public_cpt_pod_name );
 	}
 
 	/**
@@ -93,6 +123,10 @@ class PodsTest extends Pods_UnitTestCase {
 		$this->pod               = null;
 		$this->non_public_pod_id = null;
 		$this->non_public_pod    = null;
+		$this->public_cpt_pod_id = null;
+		$this->public_cpt_pod    = null;
+
+		unset( $_COOKIE[ 'wp-postpass_' . COOKIEHASH ] );
 
 		pods_update_setting( 'session_auto_start', null );
 		pods_update_setting( 'show_access_restricted_messages', null );
@@ -545,6 +579,133 @@ class PodsTest extends Pods_UnitTestCase {
 
 		$this->assertStringContainsString( '<!-- pods:access-notices/admin/message ', $output );
 		$this->assertStringContainsString( '<form', $output );
+	}
+
+	private function set_post_password_cookie( string $password ) {
+		require_once ABSPATH . WPINC . '/class-phpass.php';
+		$hasher = new \PasswordHash( 8, true );
+
+		$_COOKIE['wp-postpass_' . COOKIEHASH] = $hasher->HashPassword( wp_unslash( $password ) );
+	}
+
+	public function test_shortcode_pods_field_hides_password_protected_public_cpt_without_cookie() {
+		$item_id = $this->public_cpt_pod->add( [
+			'name'          => 'Protected item',
+			'secret_number' => 777,
+			'post_status'   => 'publish',
+			'post_password' => 'secretpass',
+		] );
+
+		$this->assertIsInt( $item_id );
+
+		$output = do_shortcode(
+			'[pods name="' . $this->public_cpt_pod_name . '" id="' . $item_id . '" field="secret_number"]'
+		);
+
+		$this->assertSame( '', $output );
+	}
+
+	public function test_shortcode_pods_field_shows_password_protected_public_cpt_with_cookie() {
+		$item_id = $this->public_cpt_pod->add( [
+			'name'          => 'Protected item unlocked',
+			'secret_number' => 888,
+			'post_status'   => 'publish',
+			'post_password' => 'secretpass',
+		] );
+
+		$this->assertIsInt( $item_id );
+
+		$this->set_post_password_cookie( 'secretpass' );
+
+		$output = do_shortcode(
+			'[pods name="' . $this->public_cpt_pod_name . '" id="' . $item_id . '" field="secret_number"]'
+		);
+
+		$this->assertSame( '888', $output );
+	}
+
+	public function test_shortcode_pods_template_hides_password_protected_public_cpt_without_cookie() {
+		$item_id = $this->public_cpt_pod->add( [
+			'name'          => 'Protected template item',
+			'secret_number' => 999,
+			'post_status'   => 'publish',
+			'post_password' => 'secretpass',
+		] );
+
+		$this->assertIsInt( $item_id );
+
+		$output = do_shortcode(
+			'[pods name="' . $this->public_cpt_pod_name . '" id="' . $item_id . '"]{@secret_number}[/pods]'
+		);
+
+		$this->assertStringNotContainsString( '999', $output );
+	}
+
+	public function test_shortcode_pods_field_hides_private_public_cpt_for_anonymous() {
+		$item_id = $this->public_cpt_pod->add( [
+			'name'          => 'Private item',
+			'secret_number' => 111,
+			'post_status'   => 'private',
+		] );
+
+		$this->assertIsInt( $item_id );
+
+		wp_set_current_user( 0 );
+
+		$output = do_shortcode(
+			'[pods name="' . $this->public_cpt_pod_name . '" id="' . $item_id . '" field="secret_number"]'
+		);
+
+		$this->assertSame( '', $output );
+	}
+
+	public function test_shortcode_pods_field_hides_draft_public_cpt_for_anonymous() {
+		$item_id = $this->public_cpt_pod->add( [
+			'name'          => 'Draft item',
+			'secret_number' => 222,
+			'post_status'   => 'draft',
+		] );
+
+		$this->assertIsInt( $item_id );
+
+		wp_set_current_user( 0 );
+
+		$output = do_shortcode(
+			'[pods name="' . $this->public_cpt_pod_name . '" id="' . $item_id . '" field="secret_number"]'
+		);
+
+		$this->assertSame( '', $output );
+	}
+
+	public function test_shortcode_pods_form_denies_subscriber_edit_on_admin_owned_public_cpt() {
+		wp_set_current_user( 1 );
+
+		$item_id = $this->public_cpt_pod->add( [
+			'name'          => 'Admin owned item',
+			'secret_number' => 333,
+			'post_status'   => 'publish',
+			'post_author'   => 1,
+		] );
+
+		$this->assertIsInt( $item_id );
+
+		$subscriber_id = wp_insert_user( [
+			'user_login' => 'testsubscriber_form_' . wp_generate_password( 6, false ),
+			'user_email' => 'testsubscriber_form_' . wp_generate_password( 6, false ) . '@test.local',
+			'user_pass'  => 'hayyyyyy',
+			'role'       => 'subscriber',
+		] );
+
+		$this->assertIsInt( $subscriber_id );
+
+		wp_set_current_user( $subscriber_id );
+
+		$output = do_shortcode(
+			'[pods name="' . $this->public_cpt_pod_name . '" id="' . $item_id . '" form="1"]'
+		);
+
+		$this->assertStringNotContainsString( '<form', $output );
+		$this->assertStringNotContainsString( '_pods_nonce', $output );
 	}
 
 }

@@ -3,6 +3,7 @@
 namespace Pods_Unit_Tests\Pods;
 
 use Codeception\Module\WPDb;
+use Exception;
 use Pods\Whatsit\Field;
 use Pods_Unit_Tests\Pods_UnitTestCase;
 use PodsAPI;
@@ -224,4 +225,62 @@ class APITest extends Pods_UnitTestCase {
 		$this->assertInstanceOf( Field::class, $traversed[3] );
 		$this->assertEquals( $this->pod_name2, $traversed[3]['pod'] );
 	}
+
+	/**
+	 * @covers PodsAPI::save_field
+	 */
+	public function test_save_field_blocks_wp_user_reserved_keyword_for_user_pod() {
+		$user_pod_id   = $this->api->save_pod(
+			[
+				'storage' => 'meta',
+				'type'    => 'user',
+				'name'    => 'user',
+			]
+		);
+
+		$this->assertIsInt( $user_pod_id );
+
+		$this->expectExceptionMessage( 'role is reserved for internal WordPress or Pods usage, please try a different name' );
+		$this->expectException( Exception::class );
+
+		$this->api->save_field(
+			[
+				'pod_id' => $user_pod_id,
+				'name'   => 'role',
+				'type'   => 'text',
+			]
+		);
+	}
+
+	public function test_sanitize_object_settings_for_user_strips_html_without_unfiltered_html() {
+		$user_id = wp_insert_user( [
+			'user_login' => 'form_attr_author_' . wp_generate_password( 6, false ),
+			'user_email' => 'form_attr_author_' . wp_generate_password( 6, false ) . '@test.local',
+			'user_pass'  => 'password',
+			'role'       => 'author',
+		] );
+
+		$this->assertIsInt( $user_id );
+
+		wp_set_current_user( $user_id );
+
+		$field = pods_api()->sanitize_object_settings_for_user( [
+			'label'       => '<strong>Unsafe</strong> Label',
+			'description' => '<script>alert(1)</script>Desc',
+			'attributes'  => [
+				'class'   => 'safe',
+				'id'      => 'safe-id',
+				'onclick' => 'alert(1)',
+				'style'   => 'color:red',
+			],
+		] );
+
+		$this->assertSame( '<strong>Unsafe</strong> Label', $field['label'] );
+		$this->assertSame( 'alert(1)Desc', $field['description'] );
+		$this->assertArrayHasKey( 'class', $field['attributes'] );
+		$this->assertArrayHasKey( 'id', $field['attributes'] );
+		$this->assertArrayNotHasKey( 'onclick', $field['attributes'] );
+		$this->assertArrayNotHasKey( 'style', $field['attributes'] );
+	}
+
 }

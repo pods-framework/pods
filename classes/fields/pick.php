@@ -527,7 +527,7 @@ class PodsField_Pick extends PodsField {
 	 * @param string $label   Object label.
 	 * @param array  $options Object options.
 	 *
-	 * @return array|boolean Object array or false if unsuccessful
+	 * @return array|bool Object array or false if unsuccessful
 	 * @since 2.3.0
 	 */
 	public function register_related_object( $name, $label, $options = null ) {
@@ -560,7 +560,7 @@ class PodsField_Pick extends PodsField {
 	/**
 	 * Setup related objects.
 	 *
-	 * @param boolean $force Whether to force refresh of related objects.
+	 * @param bool $force Whether to force refresh of related objects.
 	 *
 	 * @return bool True when data has been loaded
 	 * @since 2.3.0
@@ -886,7 +886,7 @@ class PodsField_Pick extends PodsField {
 	/**
 	 * Return available related objects
 	 *
-	 * @param boolean $force Whether to force refresh of related objects.
+	 * @param bool $force Whether to force refresh of related objects.
 	 *
 	 * @return array Field selection array
 	 * @since 2.3.0
@@ -1283,7 +1283,7 @@ class PodsField_Pick extends PodsField {
 		/**
 		 * Filter on whether to allow modals to be used on the front of the site (in an non-admin area).
 		 *
-		 * @param boolean $show_on_front
+		 * @param bool $show_on_front
 		 * @param array   $config
 		 * @param object  $args
 		 *
@@ -1294,7 +1294,7 @@ class PodsField_Pick extends PodsField {
 		/**
 		 * Filter on whether to allow nested modals to be used (modals within modals).
 		 *
-		 * @param boolean $allow_nested_modals
+		 * @param bool $allow_nested_modals
 		 * @param array   $config
 		 * @param object  $args
 		 *
@@ -2278,7 +2278,7 @@ class PodsField_Pick extends PodsField {
 	 * @param array|null        $options Field options.
 	 * @param array|null        $pod     Pod data.
 	 * @param int|null          $id      Item ID.
-	 * @param boolean           $raw     Whether to return the raw list of keys (true) or convert to key=>value (false).
+	 * @param bool           $raw     Whether to return the raw list of keys (true) or convert to key=>value (false).
 	 *
 	 * @return mixed Corrected value
 	 */
@@ -2692,6 +2692,26 @@ class PodsField_Pick extends PodsField {
 					return [];
 				}
 
+				// Only query post statuses the current user can access.
+				if (
+					$table_info
+					&& 'post_type' === $pick_object
+					&& '' !== $pick_val
+					&& is_string( $pick_val )
+					&& ! empty( $table_info['where_default'] )
+				) {
+					$requested_statuses = pods_v( static::$type . '_post_status', $options, null, true );
+
+					if ( empty( $requested_statuses ) ) {
+						$requested_statuses = pods_v( 'post_status', $options, [ 'publish' ], true );
+					}
+
+					$table_info['where_default'] = pods_access_restricted_pick_post_status_where(
+						$pick_val,
+						$requested_statuses
+					);
+				}
+
 				if ( null === $related_pod && $table_info && $table_info['pod'] ) {
 					$related_pod = $table_info['pod'];
 				}
@@ -2712,13 +2732,66 @@ class PodsField_Pick extends PodsField {
 					'search'     => false,
 				];
 
+				$access_args   = [];
+				$access_params = (object) [
+					'from' => 'pick/get_object_data',
+				];
+
+				if ( ! empty( $pick_object ) && ! empty( $pick_val ) ) {
+					$access_args['object_type'] = $pick_object;
+					$access_args['object_name'] = $pick_val;
+				}
+
+				// Determine whether pick_where fragment is allowed.
+				if ( $params['where'] && ! pods_access_sql_fragment_is_allowed( $params['where'], 'WHERE', $access_args, $access_params ) ) {
+					/*
+					 * Don't default to empty, default to a false check so it doesn't return unexpected data that wasn't intended.
+					 *
+					 * Returning no results is better than more results than intended for security purposes.
+					 */
+					$params['where'] = '0=1';
+				}
+
+				// Determine whether pick_orderby fragment is allowed.
+				if ( $params['orderby'] && ! pods_access_sql_fragment_is_allowed( $params['orderby'], 'ORDER BY', $access_args, $access_params ) ) {
+					$params['orderby'] = null;
+				}
+
+				// Determine whether pick_having fragment is allowed.
+				if ( $params['having'] && ! pods_access_sql_fragment_is_allowed( $params['having'], 'HAVING', $access_args, $access_params ) ) {
+					/*
+					 * Don't default to empty, default to a false check so it doesn't return unexpected data that wasn't intended.
+					 *
+					 * Returning no results is better than more results than intended for security purposes.
+					 */
+					$params['having'] = '0=1';
+				}
+
+				// Determine whether pick_orderby fragment is allowed.
+				if ( $params['groupby'] && ! pods_access_sql_fragment_is_allowed( $params['groupby'], 'GROUP BY', $access_args, $access_params ) ) {
+					$params['groupby'] = null;
+				}
+
+				/*
+				 * Limit custom clauses by setting:
+				 *
+				 * all (where/having/orderby/groupby)
+				 * simple (where/having/orderby)
+				 * or none
+				 */
 				if ( ! pods_can_use_dynamic_feature_sql_clauses( 'simple' ) ) {
-					$params['where']   = $params['where'] ? '0=1 /* Dynamic SQL clauses disabled in Pods */' : (array) $table_info['where_default'];
+					if ( $params['where'] ) {
+						$params['where'] = '0=1';
+					}
+
+					if ( $params['having'] ) {
+						$params['having'] = '0=1';
+					}
+
 					$params['orderby'] = null;
 				}
 
 				if ( ! pods_can_use_dynamic_feature_sql_clauses( 'all' ) ) {
-					$params['having']  = null;
 					$params['groupby'] = null;
 				}
 
@@ -2731,11 +2804,31 @@ class PodsField_Pick extends PodsField {
 				}
 
 				if ( ! empty( $params['where'] ) && (array) $table_info['where_default'] !== $params['where'] ) {
-					$params['where'] = pods_evaluate_tags( $params['where'], true );
+					$params['where'] = pods_evaluate_tags_sql( $params['where'] );
+
+					// Determine whether pick_where fragment after evaluation is allowed.
+					if ( $params['where'] && ! pods_access_sql_fragment_is_allowed( $params['where'], 'WHERE', $access_args, $access_params ) ) {
+						/*
+						 * Don't default to empty, default to a false check so it doesn't return unexpected data that wasn't intended.
+						 *
+						 * Returning no results is better than more results than intended for security purposes.
+						 */
+						$params['where'] = '0=1';
+					}
 				}
 
 				if ( ! empty( $params['having'] ) ) {
-					$params['having'] = pods_evaluate_tags( $params['having'], true );
+					$params['having'] = pods_evaluate_tags_sql( $params['having'] );
+
+					// Determine whether pick_having fragment after evaluation is allowed.
+					if ( $params['having'] && ! pods_access_sql_fragment_is_allowed( $params['having'], 'HAVING', $access_args, $access_params ) ) {
+						/*
+						 * Don't default to empty, default to a false check so it doesn't return unexpected data that wasn't intended.
+						 *
+						 * Returning no results is better than more results than intended for security purposes.
+						 */
+						$params['having'] = '0=1';
+					}
 				}
 
 				if ( empty( $params['where'] ) || ( ! is_array( $params['where'] ) && '' === trim( $params['where'] ) ) ) {
@@ -2982,11 +3075,13 @@ class PodsField_Pick extends PodsField {
 					$params['where'] = null;
 				}
 
+				$params['from'] = 'pick/get_object_data';
+
 				try {
 					$results = $search_data->select( $params );
 				} catch ( Exception $exception ) {
 					if ( pods_is_debug_display() ) {
-						pods_error_exception( $exception );
+						return pods_error_exception( $exception );
 					}
 
 					$results = [];
@@ -3024,7 +3119,7 @@ class PodsField_Pick extends PodsField {
 							$results = array_merge( $results, $search_data->select( $params ) );
 						} catch ( Exception $exception ) {
 							if ( pods_is_debug_display() ) {
-								pods_error_exception( $exception );
+								return pods_error_exception( $exception );
 							}
 
 							$results = [];
@@ -3227,19 +3322,7 @@ class PodsField_Pick extends PodsField {
 
 		// Sanitize input.
 		// @codingStandardsIgnoreLine
-		$params = pods_unslash( (array) $_POST );
-
-		foreach ( $params as $key => $value ) {
-			if ( 'action' === $key ) {
-				continue;
-			}
-
-			unset( $params[ $key ] );
-
-			$params[ str_replace( '_podsfix_', '', $key ) ] = $value;
-		}
-
-		$params = (object) $params;
+		$params = (object) pods_unprefix_ajax_params( pods_unslash( (array) $_POST ) );
 
 		if ( ! isset( $params->_wpnonce, $params->pod_name, $params->field_name, $params->uri_hash, $params->id ) ) {
 			return pods_error( __( 'Unauthorized request', 'pods' ), PodsInit::$admin );
@@ -3291,6 +3374,11 @@ class PodsField_Pick extends PodsField {
 
 		if ( ! $field->is_autocomplete_relationship() ) {
 			return pods_error( __( 'Invalid field', 'pods' ), PodsInit::$admin );
+		}
+
+		// Require the same form object access as process_form.
+		if ( ! pods_current_user_can_access_form_feature( $pod, $id ) ) {
+			return pods_error( __( 'Unauthorized request', 'pods' ), PodsInit::$admin );
 		}
 
 		$object_params = [

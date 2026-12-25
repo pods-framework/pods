@@ -120,6 +120,39 @@ function pods_do_hook( $scope, $name, $args = null, $obj = null ) {
 }
 
 /**
+ * Encode shortcode brackets so they display but are not parsed.
+ *
+ * @since 3.3.9.3
+ *
+ * @param string $text Text that may contain shortcode brackets.
+ *
+ * @return string Text with [ and ] encoded as HTML entities.
+ */
+function pods_escape_shortcode_brackets( $text ) {
+	// Prefer zero-padded entities so wp_kses leaves them unchanged.
+	return str_replace( [ '[', ']' ], [ '&#091;', '&#093;' ], (string) $text );
+}
+
+/**
+ * Encode shortcode-like tags in HTML without altering JSON array brackets.
+ *
+ * @since 3.3.9.3
+ *
+ * @param string $html HTML that may contain shortcode tags.
+ *
+ * @return string HTML with shortcode-like tags encoded.
+ */
+function pods_escape_shortcodes_in_html( $html ) {
+	return preg_replace_callback(
+		'/\[(?:\/)?[a-zA-Z][^\[\]]*\]/',
+		static function ( $matches ) {
+			return pods_escape_shortcode_brackets( $matches[0] );
+		},
+		(string) $html
+	);
+}
+
+/**
  * Message / Notice handling for Admin UI
  *
  * @param string $message        The notice / error message shown.
@@ -131,6 +164,9 @@ function pods_do_hook( $scope, $name, $args = null, $obj = null ) {
  */
 function pods_message( $message, $type = null, $return = false, $is_dismissible = true ) {
 	$message = (string) $message;
+
+	// Encode brackets so notices remain visible without being parsed as shortcodes.
+	$message = pods_escape_shortcode_brackets( $message );
 
 	$supported_notice_types = [
 		'success',
@@ -249,7 +285,7 @@ function pods_error_exception( $error ) {
  * Error Handling which throws / displays errors
  *
  * @param string|array        $error The error message(s) to be thrown / displayed.
- * @param object|boolean|null $obj   If $obj->display_errors is set and is set to true it will display errors,
+ * @param object|bool|null $obj   If $obj->display_errors is set and is set to true it will display errors,
  *                                   if boolean and is set to true it will display errors.
  *
  * @return mixed
@@ -308,7 +344,7 @@ function pods_error( $error, $obj = null ) {
 	 *
 	 * @param string                     $error_mode Error mode
 	 * @param string|array               $error      Error message(s)
-	 * @param object|boolean|string|null $obj
+	 * @param object|bool|string|null $obj
 	 */
 	$error_mode = apply_filters( 'pods_error_mode', $error_mode, $error, $obj );
 
@@ -328,7 +364,7 @@ function pods_error( $error, $obj = null ) {
 				$wp_error->add( 'pods-error-' . md5( $error_message ), $error_message );
 			}
 
-			if ( defined( 'DOING_AJAX' ) && DOING_AJAX ) {
+			if ( wp_doing_ajax() ) {
 				$error = __( 'The following issue occurred:', 'pods' ) . "\n\n- " . implode( "\n- ", $error );
 			} else {
 				$error = __( 'The following issues occurred:', 'pods' ) . "\n<ul><li>" . implode( "</li>\n<li>", $error ) . '</li></ul>';
@@ -386,10 +422,10 @@ function pods_error( $error, $obj = null ) {
 			}
 
 			// die with error
-			if ( ! defined( 'DOING_AJAX' ) && ! headers_sent() && ( is_admin() || false !== strpos( (string) $_SERVER['REQUEST_URI'], 'wp-comments-post.php' ) ) ) {
-				wp_die( wp_kses_post( $error ), '', [ 'back_link' => true ] );
+			if ( ! wp_doing_ajax() && ! headers_sent() && ( is_admin() || false !== strpos( (string) $_SERVER['REQUEST_URI'], 'wp-comments-post.php' ) ) ) {
+				wp_die( '<e>' . wp_kses_post( $error ) . '</e>', '', [ 'back_link' => true ] );
 			} else {
-				die( wp_kses_post( sprintf( '<e>%s</e>', $error ) ) );
+				die( '<e>' . wp_kses_post( $error ) . '</e>' );
 			}
 		} elseif ( 'wp_error' === $error_mode ) {
 			return $wp_error;
@@ -535,7 +571,7 @@ function pods_debug( $debug = '_null', $die = false, $prefix = '_null' ) {
 	$debug = ob_get_clean();
 
 	if ( false === strpos( (string) $debug, "<pre class='xdebug-var-dump'" ) ) {
-		if ( ! defined( 'DOING_AJAX' ) || ! DOING_AJAX ) {
+		if ( ! wp_doing_ajax() ) {
 			$debug = esc_html( $debug );
 		}
 
@@ -620,7 +656,7 @@ function pods_debug_log( $debug ) {
 	$debug = ob_get_clean();
 
 	if ( false === strpos( (string) $debug, "<pre class='xdebug-var-dump'" ) ) {
-		if ( ! defined( 'DOING_AJAX' ) || ! DOING_AJAX ) {
+		if ( ! wp_doing_ajax() ) {
 			$debug = esc_html( $debug );
 		}
 	} elseif ( false !== strpos( (string) $debug, $debug_line_check ) ) {
@@ -967,7 +1003,7 @@ function pods_strict( $include_debug = true ) {
 	/**
 	 * Allow filtering of whether strict mode is enabled.
 	 *
-	 * @param boolean $strict Whether strict mode is enabled.
+	 * @param bool $strict Whether strict mode is enabled.
 	 *
 	 * @since 2.8.0
 	 */
@@ -1008,7 +1044,7 @@ function pods_api_cache() {
 	/**
 	 * Filter whether to use the Pods API cache.
 	 *
-	 * @param boolean $use_cache Whether to use the Pods API cache.
+	 * @param bool $use_cache Whether to use the Pods API cache.
 	 *
 	 * @since 2.8.0
 	 */
@@ -1142,7 +1178,7 @@ function pods_help( $text, $url = null, $container = null, $return = false ) {
 
 	$text = wp_kses_post( wpautop( $text ) );
 
-	$output_escaped = '<img src="' . esc_url( PODS_URL ) . 'ui/images/help.png" alt="' . esc_attr( $text ) . '" class="pods-icon pods-qtip" />';
+	$output_escaped = '<span class="pods-qtip-container"><img src="' . esc_url( PODS_URL ) . 'ui/images/help.png" alt="' . esc_attr( $text ) . '" class="pods-icon pods-qtip" data-pods-help="1" /></span>';
 
 	if ( $return ) {
 		return $output_escaped;
@@ -1359,6 +1395,23 @@ function pods_access( $privs, $method = 'OR' ) {
  * @since  2.7.13
  */
 function pods_doing_shortcode( $bool = null ) {
+	static $check = false;
+	if ( null !== $bool ) {
+		$check = (bool) $bool;
+	}
+
+	return $check;
+}
+
+/**
+ * Check or set whether we are currently rendering a Pods template.
+ *
+ * @param bool|null $bool Optional. Set the current state when provided.
+ *
+ * @return bool
+ * @since  3.3.9.3
+ */
+function pods_doing_template( $bool = null ) {
 	static $check = false;
 	if ( null !== $bool ) {
 		$check = (bool) $bool;
@@ -1782,8 +1835,14 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 		}
 	}
 
+	$template_override = false;
+
 	if ( ! empty( $tags['template_custom'] ) ) {
 		$content = $tags['template_custom'];
+
+		$template_override = true;
+	} elseif ( ! empty( $content ) ) {
+		$template_override = true;
 	}
 
 	// Bypass custom select if it might be aliasing or selecting data we don't want to work with.
@@ -2021,12 +2080,10 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 
 		if (
 			! $can_use_dynamic_features_for_pod
-			|| (
-				! $is_type_public
-				&& ! $can_use_unrestricted
-			)
+			|| ! $is_type_public
+			|| ! $can_use_unrestricted
 		) {
-			if ( ! $is_type_public ) {
+			if ( ! $is_type_public || ! $can_use_unrestricted ) {
 				// Stop handling the display and return the access notice if they do not have access to the private content type.
 				if ( ! pods_current_user_can_access_object( $info, $access_type, 'shortcode' ) ) {
 					// Stop display and only return the notice.
@@ -2038,13 +2095,16 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 					// Include the notice in the display output to let the admin know and continue the display.
 					$return .= pods_get_access_admin_notice( $info );
 				}
-			} elseif (
-				pods_access_bypass_post_with_password( $info )
-				|| pods_access_bypass_private_post( $info )
-			) {
-				// Stop display and only return the notice.
-				return empty( $tags['field'] ) ? pods_get_access_user_notice( $info ) : '';
 			}
+		}
+
+		// Check post visibility and access.
+		if (
+			pods_access_bypass_post_with_password( $info )
+			|| pods_access_bypass_private_post( $info )
+		) {
+			// Stop display and only return the notice.
+			return empty( $tags['field'] ) ? pods_get_access_user_notice( $info ) : '';
 		}
 	}
 
@@ -2072,20 +2132,20 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 	}
 
 	if ( ! $is_singular ) {
-		$params = [];
+		$params = [
+			'from' => 'dynamic-embed',
+		];
 
 		$can_use_dynamic_feature_all_sql_clauses    = pods_can_use_dynamic_feature_sql_clauses( 'all' );
 		$can_use_dynamic_feature_simple_sql_clauses = pods_can_use_dynamic_feature_sql_clauses( 'simple' );
 		$shortcode_allow_evaluate_tags              = pods_shortcode_allow_evaluate_tags();
 
 		$evaluate_tags_args = [
-			'sanitize'        => true,
-			'fallback'        => '""',
 			'use_current_pod' => true,
 		];
 
 		if ( $tags['select'] && 0 < strlen( (string) $tags['select'] ) ) {
-			if ( ! $can_use_dynamic_feature_simple_sql_clauses || ! pods_access_sql_fragment_is_allowed( $tags['select'], 'SELECT', $info ) ) {
+			if ( ! $can_use_dynamic_feature_simple_sql_clauses || ! pods_access_sql_fragment_is_allowed( $tags['select'], 'SELECT', $info, (object) $params ) ) {
 				return pods_message(
 					sprintf(
 						'<strong>%1$s:</strong> %2$s',
@@ -2101,7 +2161,7 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 		}
 
 		if ( $tags['join'] && 0 < strlen( (string) $tags['join'] ) ) {
-			if ( ! $can_use_dynamic_feature_all_sql_clauses || ! pods_access_sql_fragment_is_allowed( $tags['join'], 'JOIN', $info ) ) {
+			if ( ! $can_use_dynamic_feature_all_sql_clauses || ! pods_access_sql_fragment_is_allowed( $tags['join'], 'JOIN', $info, (object) $params ) ) {
 				return pods_message(
 					sprintf(
 						'<strong>%1$s:</strong> %2$s',
@@ -2125,7 +2185,7 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 				$params['where'] = pods_evaluate_tags_sql( $params['where'], $evaluate_tags_args );
 			}
 
-			if ( ! $can_use_dynamic_feature_simple_sql_clauses || ! pods_access_sql_fragment_is_allowed( $params['where'], 'WHERE', $info ) ) {
+			if ( ! $can_use_dynamic_feature_simple_sql_clauses || ! pods_access_sql_fragment_is_allowed( $params['where'], 'WHERE', $info, (object) $params ) ) {
 				return pods_message(
 					sprintf(
 						'<strong>%1$s:</strong> %2$s',
@@ -2139,7 +2199,7 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 		}
 
 		if ( $tags['groupby'] && 0 < strlen( (string) $tags['groupby'] ) ) {
-			if ( ! $can_use_dynamic_feature_all_sql_clauses || ! pods_access_sql_fragment_is_allowed( $tags['groupby'], 'GROUP BY', $info ) ) {
+			if ( ! $can_use_dynamic_feature_all_sql_clauses || ! pods_access_sql_fragment_is_allowed( $tags['groupby'], 'GROUP BY', $info, (object) $params ) ) {
 				return pods_message(
 					sprintf(
 						'<strong>%1$s:</strong> %2$s',
@@ -2163,7 +2223,7 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 				$params['having'] = pods_evaluate_tags_sql( $params['having'], $evaluate_tags_args );
 			}
 
-			if ( ! $can_use_dynamic_feature_all_sql_clauses || ! pods_access_sql_fragment_is_allowed( $params['having'], 'HAVING', $info ) ) {
+			if ( ! $can_use_dynamic_feature_all_sql_clauses || ! pods_access_sql_fragment_is_allowed( $params['having'], 'HAVING', $info, (object) $params ) ) {
 				return pods_message(
 					sprintf(
 						'<strong>%1$s:</strong> %2$s',
@@ -2177,7 +2237,7 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 		}
 
 		if ( $tags['orderby'] && 0 < strlen( (string) $tags['orderby'] ) ) {
-			if ( ! $can_use_dynamic_feature_simple_sql_clauses || ! pods_access_sql_fragment_is_allowed( $tags['orderby'], 'ORDER BY', $info ) ) {
+			if ( ! $can_use_dynamic_feature_simple_sql_clauses || ! pods_access_sql_fragment_is_allowed( $tags['orderby'], 'ORDER BY', $info, (object) $params ) ) {
 				return pods_message(
 					sprintf(
 						'<strong>%1$s:</strong> %2$s',
@@ -2192,8 +2252,8 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 			$params['orderby'] = $tags['orderby'];
 		}
 
-		// Forms require params set
-		if ( ! empty( $params ) || empty( $tags['form'] ) ) {
+		// Forms require params set (there's always a "from" key set in $params).
+		if ( 1 < count( $params ) || empty( $tags['form'] ) ) {
 			if ( ! empty( $tags['limit'] ) ) {
 				$params['limit'] = (int) $tags['limit'];
 			}
@@ -2340,13 +2400,11 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 		}
 
 		$form_params = [
-			'fields'       => $tags['fields'],
-			'label'        => $tags['label'],
-			'thank_you'    => $tags['thank_you'],
-			'output_type'  => ! empty( $tags['form_output_type'] ) ? $tags['form_output_type'] : 'div',
-			'form_key'     => $tags['form_key'],
-			// We already checked the access so we can bypass this.
-			'check_access' => false,
+			'fields'      => $tags['fields'],
+			'label'       => $tags['label'],
+			'thank_you'   => $tags['thank_you'],
+			'output_type' => ! empty( $tags['form_output_type'] ) ? $tags['form_output_type'] : 'div',
+			'form_key'    => $tags['form_key'],
 		];
 
 		$return .= $pod->form( $form_params );
@@ -2377,9 +2435,13 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 
 			if ( $related instanceof Pods && $related->valid() ) {
 				// Content is null by default.
-				$return_output = $related->template( $tags['template'], $content );
+				$return_output = $related->template( $tags['template'], $content, false, true );
 
 				if ( null !== $return_output ) {
+					if ( $template_override ) {
+						$return_output = wp_kses_post( $return_output );
+					}
+
 					$return .= $return_output;
 				}
 			}
@@ -2532,7 +2594,9 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 	$content = $pod->template( $tags['template'], $content, false, true );
 
 	if ( '' === trim( $content ) && ! empty( $tags['not_found'] ) ) {
-		$content = $pod->do_magic_tags( $tags['not_found'] );
+		$content = wp_kses_post( $pod->do_magic_tags( $tags['not_found'] ) );
+	} elseif ( $template_override ) {
+		$content = wp_kses_post( $content );
 	}
 
 	// phpcs:ignore
@@ -2809,7 +2873,7 @@ function pods_function_or_file( $function_or_file, $function_name = null, $file_
  *
  * @param string|null $location The path to redirect to.
  * @param int         $status   Status code to use.
- * @param boolean     $die      If true, PHP code execution will stop.
+ * @param bool     $die      If true, PHP code execution will stop.
  */
 function pods_redirect( $location = null, $status = 302, $die = true ) {
 	if ( empty( $location ) ) {
@@ -2928,7 +2992,7 @@ function pods_by_title( $title, $output = OBJECT, $type = 'page', $status = null
  * @param string|null  $pod    The pod name, or if you are in The Loop then you can just provide the field name to auto-detect pod/id using loop information.
  * @param mixed|null   $id     The ID or slug of the item.
  * @param string|array $name   The field name, or an associative array of parameters.
- * @param boolean      $single For tableless fields, to return the whole array or the just the first item.
+ * @param bool      $single For tableless fields, to return the whole array or the just the first item.
  *
  * @return mixed Field value.
  *
@@ -3014,7 +3078,7 @@ function pods_data_field( $obj, $field_name ) {
  * @param string|null  $pod    The pod name, or if you are in The Loop then you can just provide the field name to auto-detect pod/id using loop information.
  * @param mixed|null   $id     The ID or slug of the item.
  * @param string|array $name   The field name, or an associative array of parameters.
- * @param boolean      $single For tableless fields, to return the whole array or the just the first item.
+ * @param bool      $single For tableless fields, to return the whole array or the just the first item.
  *
  * @return mixed Field value.
  *
@@ -3050,7 +3114,7 @@ function pods_field_display( $pod, $id = null, $name = null, $single = false ) {
  * @param string|null  $pod    The pod name.
  * @param mixed|null   $id     The ID or slug of the item.
  * @param string|array $name   The field name, or an associative array of parameters.
- * @param boolean      $single For tableless fields, to return the whole array or the just the first item.
+ * @param bool      $single For tableless fields, to return the whole array or the just the first item.
  *
  * @return mixed Field value.
  *
@@ -3087,7 +3151,7 @@ function pods_field_raw( $pod, $id = null, $name = null, $single = false ) {
  * @param string|null  $pod   The pod name.
  * @param mixed|null   $id    The ID or slug of the item.
  * @param string|array $name  The field name, or an associative array of parameters.
- * @param boolean      $value Value to save.
+ * @param bool      $value Value to save.
  *
  * @return int|false The item ID or false if not saved.
  *
@@ -3451,9 +3515,9 @@ function pods_template_part( $template, $data = null, $return = false ) {
  * @param string $type The pod type ('post_type', 'taxonomy', 'media', 'user', 'comment')
  * @param string $name The pod name
  *
- * @return array|boolean|WP_Error Field data or WP_Error if unsuccessful.
+ * @return array|bool|WP_Error Field data or WP_Error if unsuccessful.
  *
- * @return array|boolean Pod data or false if unsuccessful
+ * @return array|bool Pod data or false if unsuccessful
  * @since 2.1.0
  */
 function pods_register_type( $type, $name, $object = null ) {
@@ -3558,7 +3622,7 @@ function pods_register_type( $type, $name, $object = null ) {
  * @param string       $name   The name of the Pod
  * @param array        $object (optional) Pod array, including any 'fields' arrays
  *
- * @return array|boolean|WP_Error Field data or WP_Error if unsuccessful.
+ * @return array|bool|WP_Error Field data or WP_Error if unsuccessful.
  * @since 2.1.0
  */
 function pods_register_field( $pod, $name, $field = null ) {
@@ -3599,7 +3663,7 @@ function pods_register_field_type( $type, $file = null ) {
  * @param string $label   Object label
  * @param array  $options Object options
  *
- * @return array|boolean Object array or false if unsuccessful
+ * @return array|bool Object array or false if unsuccessful
  * @since 2.3.0
  */
 function pods_register_related_object( $name, $label, $options = null ) {
@@ -4467,6 +4531,31 @@ function pods_reserved_keywords( $context = null ) {
 		'type',
 	];
 
+	// WordPress User keywords.
+	$wp_user_keywords = [
+		'user_login',
+		'user_email',
+		'user_pass',
+		'user_nicename',
+		'user_url',
+		'user_registered',
+		'user_activation_key',
+		'user_status',
+		'display_name',
+		'nickname',
+		'first_name',
+		'last_name',
+		'description',
+		'spam',
+		'deleted',
+		'caps',
+		'cap_key',
+		'roles',
+		'role',
+		'roles',
+		'allcaps',
+	];
+
 	// WordPress keywords.
 	$wp_keywords = [
 		'calendar',
@@ -4545,6 +4634,11 @@ function pods_reserved_keywords( $context = null ) {
 	// Add keywords for WP Post contexts (also applies to WP context).
 	if ( in_array( $context, [ null, 'wp', 'wp-post' ], true ) ) {
 		$keywords = array_merge( $keywords, $wp_post_keywords );
+	}
+
+	// Add keywords for WP User contexts (also applies to WP context).
+	if ( in_array( $context, [ null, 'wp', 'wp-user' ], true ) ) {
+		$keywords = array_merge( $keywords, $wp_user_keywords );
 	}
 
 	// Add keywords for Pods context.
@@ -4716,7 +4810,7 @@ function pods_can_use_sessions( $only_env_check = false ) {
  *
  * @since 2.3.10
  *
- * @return boolean Whether the session was started.
+ * @return bool Whether the session was started.
  */
 function pods_session_start() {
 	if ( function_exists( 'session_status' ) && PHP_SESSION_ACTIVE === session_status() ) {

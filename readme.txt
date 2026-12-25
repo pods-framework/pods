@@ -184,7 +184,7 @@ Pods really wouldn't be where it is without all the contributions from our [dono
 
 = 3.4.0 - TBD =
 
-* TBD
+* Fixed: Item-level access checks no longer rewrite read_post, edit_post, or delete_post through the post type capability object, which prevents a PHP warning from map_meta_cap when a post type with a page capability type has meta capability mapping disabled. #7619 (@sc0ttkclark)
 
 = 3.3.10 - TBD =
 

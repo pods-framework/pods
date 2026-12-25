@@ -178,7 +178,7 @@ class Pods implements Iterator {
 
 		$maybe_id = null;
 
-		if ( ! is_array( $id ) && ! is_object( $id ) ) {
+		if ( $id && pods_is_valid_item_id( $id ) ) {
 			$maybe_id = $id;
 		}
 
@@ -284,7 +284,7 @@ class Pods implements Iterator {
 	/**
 	 * Get current Iterator row
 	 *
-	 * @return mixed|boolean
+	 * @return mixed|bool
 	 *
 	 * @since 2.3.4
 	 *
@@ -487,7 +487,7 @@ class Pods implements Iterator {
 	 * list of text such as "Rick, John, and Gary"
 	 *
 	 * @param string|array|object  $name   The field name, or an associative array of parameters.
-	 * @param boolean|array|object $single (optional) For tableless fields, to return an array or the first.
+	 * @param bool|array|object $single (optional) For tableless fields, to return an array or the first.
 	 *
 	 * @return string|null|false The output from the field, null if the field doesn't exist, false if no value returned
 	 *                           for tableless fields
@@ -542,7 +542,7 @@ class Pods implements Iterator {
 	 * list of text such as "Rick, John, and Gary"
 	 *
 	 * @param string|array|object  $name   The field name, or an associative array of parameters.
-	 * @param boolean|array|object $single (optional) For tableless fields, to return an array or the first.
+	 * @param bool|array|object $single (optional) For tableless fields, to return an array or the first.
 	 *
 	 * @return string|null|false The output from the field, null if the field doesn't exist, false if no value returned
 	 *                           for tableless fields
@@ -579,9 +579,9 @@ class Pods implements Iterator {
 	 * This function will return arrays for relationship and file fields.
 	 *
 	 * @param string|array|object  $name   The field name, or an associative array of parameters.
-	 * @param boolean|array|object $single For tableless fields, to return the whole array or the just the first item,
+	 * @param bool|array|object $single For tableless fields, to return the whole array or the just the first item,
 	 *                                     or an associative array of parameters.
-	 * @param boolean|array|object $raw    Whether to return the raw value, or to run through the field type's display
+	 * @param bool|array|object $raw    Whether to return the raw value, or to run through the field type's display
 	 *                                     method, or an associative array of parameters.
 	 *
 	 * @return mixed|null Value returned depends on the field type, null if the field doesn't exist, false if no value
@@ -707,6 +707,29 @@ class Pods implements Iterator {
 			}
 
 			return 0;
+		}
+
+		// Gate sensitive user fields and then allow for shortcode, magic-tag, and traversal display.
+		$sensitive_user_fields = pods_access_user_sensitive_fields();
+		$requested_fields      = explode( '.', (string) $params->name );
+		$requested_field       = end( $requested_fields );
+
+		if (
+			in_array( $requested_field, $sensitive_user_fields, true )
+			|| (
+				'user' === pods_v( 'type', $this->pod_data, '' )
+				&& in_array( $params->name, $sensitive_user_fields, true )
+			)
+		) {
+			$user_id_for_check = null;
+
+			if ( 'user' === pods_v( 'type', $this->pod_data, '' ) && ! empty( $this->id ) ) {
+				$user_id_for_check = (int) $this->id;
+			}
+
+			if ( ! pods_access_can_display_user_data( $user_id_for_check ) ) {
+				return pods_access_bleep_placeholder();
+			}
 		}
 
 		$tableless_field_types = PodsForm::tableless_field_types();
@@ -891,8 +914,12 @@ class Pods implements Iterator {
 			}
 		}
 
+		// Always re-resolve _context lookups instead of reusing a cached row value.
+		$is_context_field = ( '_context' === $first_field || 0 === strpos( (string) $params->name, '_context.' ) );
+
 		if (
 			! $override_object_field
+			&& ! $is_context_field
 			&& empty( $value )
 			&& isset( $this->data->row[ $params->name ] )
 			&& ( ! $is_relationship_field || 'arrays' === $params->output )
@@ -944,6 +971,11 @@ class Pods implements Iterator {
 				$value = $map_field_values->map_value( $first_field, $traverse_fields, $is_field_set ? $field_data : null, $this, $params );
 
 				$object_field_found = null !== $value;
+
+				// Mapped _context with no value should not fall through to metadata.
+				if ( ! $object_field_found && '_context' === $first_field ) {
+					return null;
+				}
 			}
 
 			// Continue regular field parsing.
@@ -967,7 +999,7 @@ class Pods implements Iterator {
 					 * @since unknown
 					 *
 					 * @param array|string|null $value      Value retrieved.
-					 * @param array             $field_data Current field object.
+					 * @param array|Field       $field_data Current field object.
 					 * @param array|object      $row        Current row being outputted.
 					 * @param object            $params     Params array passed to field().
 					 * @param Pods              $obj        Current Pods object.
@@ -1708,14 +1740,17 @@ class Pods implements Iterator {
 			}//end if
 		}//end if
 
-		if ( ! empty( $params->traverse ) && 1 < count( $params->traverse ) ) {
-			$field_names = implode( '.', $params->traverse );
+		// Skip row caching for _context mapped values.
+		if ( ! $is_context_field ) {
+			if ( ! empty( $params->traverse ) && 1 < count( $params->traverse ) ) {
+				$field_names = implode( '.', $params->traverse );
 
-			$this->data->row[ $field_names ] = $value;
-		} elseif ( 'arrays' !== $params->output && $field_data && $is_relationship_field ) {
-			$this->data->row[ '_' . $params->output . '_' . $params->full_name ] = $value;
-		} elseif ( 'arrays' === $params->output || ! $field_data || ! $is_relationship_field ) {
-			$this->data->row[ $params->full_name ] = $value;
+				$this->data->row[ $field_names ] = $value;
+			} elseif ( 'arrays' !== $params->output && $field_data && $is_relationship_field ) {
+				$this->data->row[ '_' . $params->output . '_' . $params->full_name ] = $value;
+			} elseif ( 'arrays' === $params->output || ! $field_data || ! $is_relationship_field ) {
+				$this->data->row[ $params->full_name ] = $value;
+			}
 		}
 
 		if ( true === $params->single && is_array( $value ) && 1 === count( $value ) ) {
@@ -3651,7 +3686,7 @@ class Pods implements Iterator {
 			$params['helper'] = wp_strip_all_tags( str_replace( array( '`', chr( 96 ) ), "'", $params['helper'] ) );
 		}
 
-		if ( ! pods_access_callback_allowed( $params['helper'], $params ) ) {
+		if ( ! pods_access_callback_allowed( $params['helper'], $params, $value ) ) {
 			return $value;
 		}
 
@@ -4332,22 +4367,29 @@ class Pods implements Iterator {
 			return '';
 		}
 
-		return preg_replace_callback( '/({@(.*?)})/m', array( $this, 'process_magic_tags' ), $code );
+		return pods_magic_tags_replace_callback(
+			$code,
+			function ( $tag_inner, $default_helper ) {
+				return $this->process_magic_tags( $tag_inner, $default_helper );
+			}
+		);
 	}
 
 	/**
 	 * Replace magic tags with their values
 	 *
-	 * @param string|array $tag The magic tag to process.
+	 * @param string|array $tag            The magic tag to process (inner content or preg match array).
+	 * @param string       $default_helper Optional default helper when none is specified in the tag
+	 *                                     (e.g. esc_attr when the tag is inside a quoted HTML attribute).
 	 *
 	 * @return string Code with Magic Tags evaluated
 	 *
 	 * @since 2.0.2
 	 */
-	private function process_magic_tags( $tag ) {
+	private function process_magic_tags( $tag, $default_helper = '' ) {
 
 		if ( is_array( $tag ) ) {
-			if ( ! isset( $tag[2] ) && '' === trim( $tag[2] ) ) {
+			if ( ! isset( $tag[2] ) || '' === trim( (string) $tag[2] ) ) {
 				return '';
 			}
 
@@ -4375,8 +4417,23 @@ class Pods implements Iterator {
 			$helper_name = $tag[1];
 
 			$value = $this->helper( $helper_name, $value, $field_name );
+
+			// Apply attribute context escape after non-escaping helpers (e.g. trim).
+			if (
+				$default_helper
+				&& $helper_name !== $default_helper
+				&& ! pods_magic_tag_is_escaping_helper( $helper_name )
+			) {
+				$value = $this->helper( $default_helper, $value, $field_name );
+			}
 		} else {
 			$value = $this->display( $field_name );
+
+			// Apply context helper after display (e.g. esc_attr in quoted attributes).
+			if ( $default_helper ) {
+				$helper_name = $default_helper;
+				$value       = $this->helper( $helper_name, $value, $field_name );
+			}
 		}
 
 		// Process special magic tags but allow "empty" values for numbers.
@@ -4388,6 +4445,21 @@ class Pods implements Iterator {
 		) {
 			// Do not pass before and after tags (key 2 and 3) or these get processed twice.
 			$value = pods_evaluate_tag( implode( ',', array_slice( $tag, 0, 2 ) ) );
+
+			if ( $value || is_numeric( $value ) ) {
+				if ( empty( $tag[1] ) && $default_helper ) {
+					$helper_name = $default_helper;
+					$value       = $this->helper( $helper_name, $value, $field_name );
+				} elseif (
+					! empty( $tag[1] )
+					&& $default_helper
+					&& $tag[1] !== $default_helper
+					&& ! pods_magic_tag_is_escaping_helper( $tag[1] )
+				) {
+					// Apply attribute context escape after non-escaping helpers (e.g. trim).
+					$value = $this->helper( $default_helper, $value, $field_name );
+				}
+			}
 		}
 
 		if ( ! empty( $tag[2] ) ) {
@@ -4871,7 +4943,7 @@ class Pods implements Iterator {
 		if ( method_exists( $this->deprecated, $name ) ) {
 			return call_user_func_array( array( $this->deprecated, $name ), $arguments );
 			// @codingStandardsIgnoreLine
-		} elseif ( ! $pod_class_exists || Deprecated_Pod::$deprecated_notice ) {
+		} elseif ( ! $pod_class_exists || Deprecated_Pod::$deprecated_notice ) { // @phpstan-ignore staticProperty.deprecatedClass
 			pods_deprecated( "Pods::{$name}", '2.0' );
 		}
 

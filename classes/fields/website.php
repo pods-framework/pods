@@ -131,6 +131,8 @@ class PodsField_Website extends PodsField {
 	 * {@inheritdoc}
 	 */
 	public function display( $value = null, $name = null, $options = null, $pod = null, $id = null ) {
+		$options = $this->normalize_options( $options );
+
 		// Ensure proper format
 		$value = $this->pre_save( $value, $id, $name, $options, null, $pod );
 
@@ -156,6 +158,8 @@ class PodsField_Website extends PodsField {
 			}
 
 			$value = sprintf( $link, esc_url( $value ), $atts, esc_html( $value ) );
+		} else {
+			$value = esc_html( $value );
 		}
 
 		return $value;
@@ -250,7 +254,7 @@ class PodsField_Website extends PodsField {
 	 * {@inheritdoc}
 	 */
 	public function pre_save( $value, $id = null, $name = null, $options = null, $fields = null, $pod = null, $params = null ) {
-		$options = ( is_array( $options ) || is_object( $options ) ) ? $options : (array) $options;
+		$options = $this->normalize_options( $options );
 
 		// Update from an array input field (like link) if the field updates
 		if ( is_array( $value ) ) {
@@ -262,7 +266,7 @@ class PodsField_Website extends PodsField {
 				// @todo Eventually rework this further.
 			}
 		}
-
+		$value = $this->strip_and_trim( $value, $options );
 		$value = $this->validate_url( $value, $options );
 
 		$length = (int) pods_v( static::$type . '_max_length', $options, 255 );
@@ -289,12 +293,10 @@ class PodsField_Website extends PodsField {
 			return $value;
 		}
 
-		if ( 'none' === pods_v( static::$type . '_format', $options ) ) {
-			$value = $this->strip_html( $value, $options );
-			$value = $this->strip_shortcodes( $value, $options );
-			$value = $this->trim_whitespace( $value, $options );
+		$options = $this->normalize_options( $options );
 
-			return $value;
+		if ( 'none' === pods_v( static::$type . '_format', $options ) ) {
+			return $this->strip_and_trim( $value, $options );
 		}
 
 		if ( is_array( $value ) ) {
@@ -457,7 +459,7 @@ class PodsField_Website extends PodsField {
 		// Pull all of the parts back together
 		$new_url = implode( '', $new_url );
 
-		return $new_url;
+		return esc_url_raw( $new_url );
 
 	}
 

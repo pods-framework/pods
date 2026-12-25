@@ -75,7 +75,7 @@ class PodsField_Heading extends PodsField {
 					static::$type . '_sanitize_html'   => [
 						'label'      => __( 'Sanitize HTML', 'pods' ),
 						'default'    => 1,
-						'help'       => __( 'This sanitizes things like script tags and other content not normally allowed in WordPress content. Disable this only if you trust users who will have access to enter content into this field.', 'pods' ),
+						'help'       => __( 'This sanitizes things like script tags and other content not normally allowed in WordPress content. It applies when Allow HTML is enabled (or when output is sanitized directly). Disable this only if you trust users who will have access to enter content into this field.', 'pods' ),
 						'type'       => 'boolean',
 						'dependency' => true,
 					],
@@ -137,20 +137,20 @@ class PodsField_Heading extends PodsField {
 	 * {@inheritdoc}
 	 */
 	public function display( $value = null, $name = null, $options = null, $pod = null, $id = null ) {
+		$options = $this->normalize_options( $options );
+
 		// Support passing label into the options for custom HTML option layouts.
 		if ( empty( $value ) && ! empty( $options['label'] ) ) {
 			$value = $options['label'];
 		}
 
-		$value = $this->strip_html( $value, $options );
-		$value = $this->strip_shortcodes( $value, $options );
-		$value = $this->trim_whitespace( $value, $options );
+		$value = $this->strip_and_trim( $value, $options );
 
-		if ( 1 === (int) pods_v( static::$type . '_wptexturize', $options, 1 ) ) {
+		if ( 1 === (int) pods_v( static::$type . '_wptexturize', $options ) ) {
 			$value = wptexturize( $value );
 		}
 
-		if ( 1 === (int) pods_v( static::$type . '_allow_shortcode', $options, 0 ) ) {
+		if ( 1 === (int) pods_v( static::$type . '_allow_shortcode', $options ) ) {
 			$value = do_shortcode( $value );
 		}
 
@@ -161,9 +161,7 @@ class PodsField_Heading extends PodsField {
 	 * {@inheritdoc}
 	 */
 	public function ui( $id, $value, $name = null, $options = null, $fields = null, $pod = null ) {
-		$value = $this->strip_html( $value, $options );
-		$value = $this->strip_shortcodes( $value, $options );
-		$value = $this->trim_whitespace( $value, $options );
+		$value = $this->strip_and_trim( $value, $options );
 
 		return wp_trim_words( $value );
 	}

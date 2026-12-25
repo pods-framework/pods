@@ -54,6 +54,7 @@ class Pods_Deprecated {
 	 * @since 1.2.0
 	 */
 	public function set_field( $name, $data = null ) {
+		// @phpstan-ignore staticProperty.deprecatedClass
 		if ( Pod::$deprecated_notice ) {
 			pods_deprecated( 'Pods::set_field', '2.0' );
 		}
@@ -318,6 +319,7 @@ class Pods_Deprecated {
 	 * @return array
 	 */
 	public function get_dropdown_values( $params ) {
+		// @phpstan-ignore staticProperty.deprecatedClass
 		if ( Pod::$deprecated_notice ) {
 			pods_deprecated( 'Pods::get_dropdown_values', '2.0' );
 		}

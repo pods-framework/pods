@@ -45,6 +45,8 @@ class EachTest extends Pods_UnitTestCase {
 			add_shortcode( 'pod_sub_template', 'frontier_do_subtemplate' );
 		}
 
+		pods_doing_template( true );
+
 		add_shortcode( 'test_each_recurse', function ( $args, $content ) {
 			return do_shortcode( $content );
 		} );
@@ -118,6 +120,8 @@ class EachTest extends Pods_UnitTestCase {
 		if ( shortcode_exists( 'test_each_recurse' ) ) {
 			remove_shortcode( 'test_each_recurse' );
 		}
+
+		pods_doing_template( false );
 
 		$this->pod_id = null;
 		$this->pod    = null;

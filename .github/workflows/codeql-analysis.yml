@@ -12,7 +12,7 @@
 name: "CodeQL"
 permissions:
   contents: read
-  security-events: read
+  security-events: write
 on:
   push:
     # The branches below must be a subset of the branches above
@@ -30,6 +30,7 @@ on:
 jobs:
   analyze:
     name: Analyze
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
 
     strategy:

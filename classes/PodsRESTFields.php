@@ -121,7 +121,11 @@ class PodsRESTFields {
 
 		$is_rest_authenticated = (
 			is_user_logged_in()
-			|| wp_validate_application_password( get_current_user_id() )
+			|| (
+				function_exists( 'wp_is_serving_rest_request' )
+				&& wp_is_serving_rest_request()
+				&& wp_validate_application_password( get_current_user_id() )
+			)
 		);
 
 		pods_static_cache_set( __FUNCTION__, (int) $is_rest_authenticated, __CLASS__ );
@@ -274,7 +278,11 @@ class PodsRESTFields {
 
 		// Check if we have a valid $field.
 		if ( ! $field instanceof Field ) {
-			return $all_fields_can_use_mode;
+			return false;
+		}
+
+		if ( ! pods_permission( $field ) ) {
+			return false;
 		}
 
 		// Field arguments are prefixed with `rest`;
@@ -285,11 +293,11 @@ class PodsRESTFields {
 		$can_use_mode_has_value = null !== $can_use_mode_value;
 
 		// Check if we have a value for this mode on the field itself.
-		if ( ! $can_use_mode_has_value ) {
-			return $all_fields_can_use_mode;
+		if ( ! $can_use_mode_has_value && ! $all_fields_can_use_mode ) {
+			return false;
 		}
 
-		$can_use_mode = filter_var( $can_use_mode_value, FILTER_VALIDATE_BOOLEAN );
+		$can_use_mode = filter_var( $can_use_mode_value, FILTER_VALIDATE_BOOLEAN ) || $all_fields_can_use_mode;
 		$access       = 'read' === $mode && filter_var( $field->get_arg( $mode_access_arg, false ), FILTER_VALIDATE_BOOLEAN );
 
 		// Check if user must be logged in to access field and override whether they can use it.
@@ -298,6 +306,129 @@ class PodsRESTFields {
 		}
 
 		return $can_use_mode;
+	}
+
+	/**
+	 * Check whether a user can access a field via the REST API.
+	 *
+	 * @since 3.3.9.3
+	 *
+	 * @param string|int|null $item_id      The item ID or null if creating.
+	 * @param string|Field    $field        The field object or name.
+	 * @param Pod|Pods        $pod          The Pod object.
+	 * @param string          $mode         The mode to use (read or write).
+	 * @param bool            $bypass_field Whether the field is an object/ID field and to not require a valid field config to check (default: false).
+	 *
+	 * @return bool Whether a user can access a field via the REST API.
+	 */
+	public static function can_access_field( $item_id, $field, $pod, $mode = 'read', $bypass_field = false ) {
+		// Normalize the $pod object.
+		$pod = pods_config_for_pod( $pod );
+
+		// Check if the $pod is valid.
+		if ( false === $pod ) {
+			return false;
+		}
+
+		// Maybe get the Field object from the Pod.
+		if ( is_string( $field ) ) {
+			$field = $pod->get_field( $field );
+		}
+
+		$is_valid_field = $field instanceof Field;
+
+		// Check if we have a valid $field.
+		if ( ! $is_valid_field && ! $bypass_field ) {
+			return false;
+		}
+
+		if ( $is_valid_field && ! pods_permission( $field ) ) {
+			return false;
+		}
+
+		$access_type = 'read';
+
+		if ( 'write' === $mode ) {
+			$access_type = ! empty( $item_id ) ? 'edit' : 'add';
+		}
+
+		// Use pod (config) not pods — pods_config_for_pod() returns a Pod.
+		$info = pods_info_from_args( [
+			'item_id' => $item_id,
+			'pod'     => $pod,
+		] );
+
+		$is_type_public = pods_is_type_public( $info, 'rest' );
+
+		if ( ! $is_type_public && ! pods_current_user_can_access_object( $info, $access_type, 'rest' ) ) {
+			return false;
+		}
+
+		if (
+			pods_access_bypass_post_with_password( $info )
+			|| pods_access_bypass_private_post( $info )
+		) {
+			return false;
+		}
+
+		// Role/capabilities writes always require edit_users, including self-edits.
+		if (
+			'write' === $mode
+			&& 'user' === $pod->get_type()
+			&& $is_valid_field
+			&& in_array( $field->get_name(), pods_access_user_privileged_field_names(), true )
+			&& ! current_user_can( 'edit_users' )
+		) {
+			return false;
+		}
+
+		return true;
+	}
+
+	/**
+	 * Remove keys from exported item data that are not allowed for REST read.
+	 *
+	 * @since 3.3.9.3
+	 *
+	 * @param array           $data    Exported item data.
+	 * @param string|int|null $item_id The item ID.
+	 * @param Pod|Pods        $pod     The Pod object.
+	 *
+	 * @return array Scrubbed data.
+	 */
+	public static function scrub_export_data( $data, $item_id, $pod ) {
+		if ( ! is_array( $data ) ) {
+			return [];
+		}
+
+		$pod = pods_config_for_pod( $pod );
+
+		if ( false === $pod ) {
+			return [];
+		}
+
+		$field_id      = (string) $pod->get_arg( 'field_id', 'id' );
+		$object_fields = $pod->get_object_fields();
+		$scrubbed      = [];
+
+		foreach ( $data as $key => $value ) {
+			$key             = (string) $key;
+			$is_id_field     = ( 'id' === $key || $key === $field_id );
+			$is_object_field = $is_id_field || isset( $object_fields[ $key ] );
+
+			// ID is always included by export; other keys need REST allowlisting.
+			if ( ! $is_id_field && ! self::field_allowed_to_extend( $key, $pod, 'read' ) ) {
+				continue;
+			}
+
+			if ( ! self::can_access_field( $item_id, $key, $pod, 'read', $is_object_field ) ) {
+				continue;
+			}
+
+			$scrubbed[ $key ] = $value;
+		}
+
+		return $scrubbed;
 	}
 
 }

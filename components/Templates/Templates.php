@@ -880,7 +880,14 @@ class Pods_Templates extends PodsComponent {
 			$out = '';
 		}
 
-		return apply_filters( 'pods_templates_do_template', $out, $code, $obj );
+		$was_doing_template = pods_doing_template();
+		pods_doing_template( true );
+
+		$out = apply_filters( 'pods_templates_do_template', $out, $code, $obj );
+
+		pods_doing_template( $was_doing_template );
+
+		return $out;
 	}
 
 	/**

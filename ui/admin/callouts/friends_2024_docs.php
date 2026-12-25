@@ -11,9 +11,9 @@ if ( ! defined( 'ABSPATH' ) ) {
  * @var bool $force_callouts Whether to force the callouts.
  */
 
-$callout = 'friends_2024_docs';
+$callout = 'friends_2026_funding';
 
-$donor_count    = 3631;
+$donor_count    = 956;
 $donor_goal     = 7000;
 $progress_width = ( $donor_count / $donor_goal ) * 100;
 

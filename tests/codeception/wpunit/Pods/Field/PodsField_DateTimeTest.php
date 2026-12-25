@@ -176,4 +176,88 @@ class PodsField_DateTimeTest extends Pods_UnitTestCase {
 		];
 	}
 
+	/**
+	 * @covers PodsField_DateTime::pre_save
+	 */
+	public function test_pre_save_allow_empty_on_stores_empty_value() {
+		$options = $this->defaultOptions;
+
+		$options['datetime_allow_empty'] = 1;
+
+		$result = $this->field->pre_save( '', null, null, $options );
+
+		$this->assertEquals( PodsField_DateTime::$empty_value, $result );
+	}
+
+	/**
+	 * @covers PodsField_DateTime::pre_save
+	 */
+	public function test_pre_save_allow_empty_off_stores_current_datetime() {
+		$options = $this->defaultOptions;
+
+		$options['datetime_allow_empty'] = 0;
+
+		$result = $this->field->pre_save( '', null, null, $options );
+
+		$this->assertNotEquals( PodsField_DateTime::$empty_value, $result );
+		$this->assertMatchesRegularExpression( '/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $result );
+	}
+
+	/**
+	 * @covers PodsField_DateTime::pre_save
+	 */
+	public function test_pre_save_allow_empty_defaults_to_on_when_missing_after_normalize() {
+		$options = $this->defaultOptions;
+
+		unset( $options['datetime_allow_empty'] );
+
+		$result = $this->field->pre_save( '', null, null, $options );
+
+		$this->assertEquals( PodsField_DateTime::$empty_value, $result );
+	}
+
+	/**
+	 * @covers PodsField_DateTime::ui
+	 */
+	public function test_ui_allow_empty_on_returns_false_for_empty_display() {
+		$options = $this->defaultOptions;
+
+		$options['datetime_allow_empty'] = 1;
+
+		$result = $this->field->ui( 1, PodsField_DateTime::$empty_value, null, $options );
+
+		$this->assertFalse( $result );
+	}
+
+	/**
+	 * @covers PodsField_DateTime::ui
+	 */
+	public function test_ui_allow_empty_off_does_not_force_false_for_empty_storage() {
+		$options = $this->defaultOptions;
+
+		$options['datetime_allow_empty'] = 0;
+
+		$result = $this->field->ui( 1, PodsField_DateTime::$empty_value, null, $options );
+
+		$this->assertNotFalse( $result );
+	}
+
+	/**
+	 * @covers ::validate
+	 */
+	public function test_validate_invalid_value_encodes_shortcode_brackets_in_error() {
+		$options = $this->defaultOptions;
+		$value   = '[audio src=x]';
+
+		$result = $this->field->validate( $value, 'event_date', $options );
+
+		$this->assertIsArray( $result );
+		$this->assertNotEmpty( $result );
+
+		$error = implode( ' ', $result );
+
+		$this->assertStringContainsString( '&#091;audio src=x&#093;', $error );
+		$this->assertStringNotContainsString( '[audio src=x]', $error );
+	}
+
 }

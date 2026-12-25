@@ -4,7 +4,7 @@
         pods_form_field_names = [],
         methods = {
             validate : function () {
-                var $containers = $( 'form.pods-submittable, .pods-validation' ),
+                var $containers = $( 'form.pods-submittable' ),
                     form_fields = 'input.pods-validate, select.pods-validate, textarea.pods-validate';
 
                 // handle required
@@ -19,7 +19,7 @@
                     if ( 'undefined' != typeof $el.data( 'label' ) ) {
 	                    label = $el.data( 'label' );
                     } else if ( 0 < $el.parent().find( 'label' ).length ) {
-	                    label = $el.parent().find( 'label' ).html().trim();
+	                    label = $el.parent().find( 'label' ).text().trim();
                     } else {
 	                    label = $el.prop( 'name' ).trim().replace( '_', ' ' );
                     }
@@ -51,10 +51,12 @@
                         if ( -1 == jQuery.inArray( $el.prop( 'name' ), pods_form_field_names ) ) {
                             $el.closest( '.pods-field-input' ).find( '.pods-validate-error-message' ).remove();
 
+                            var $message = $( '<div class="pods-validate-error-message"></div>' ).text( PodsI18n.__( '%s is required.' ).replace( '%s', label ) );
+
                             if ( $el.closest( '.pods-field-input > td' ).length > 0 ) {
-                                $el.closest( '.pods-field-input > td' ).last().prepend( '<div class="pods-validate-error-message">' + PodsI18n.__( '%s is required.' ).replace( '%s', label.replace( /( <([^>]+ )> )/ig, '' ) ) + '</div>' );
+                                $el.closest( '.pods-field-input > td' ).last().prepend( $message );
                             } else {
-                                $el.closest( '.pods-field-input' ).append( '<div class="pods-validate-error-message">' + PodsI18n.__( '%s is required.' ).replace( '%s', label.replace( /( <([^>]+ )> )/ig, '' ) ) + '</div>' );
+                                $el.closest( '.pods-field-input' ).append( $message );
                             }
                             $el.addClass( 'pods-validate-error' );
 
@@ -1304,8 +1306,10 @@
                 } );
             },
             dependency : function ( init ) {
+                var $pods_roots = $( '.pods-admin, .pods-form-front, .pods-form-settings, form.pods-submittable' );
+
                 // Hide all dependents
-                $( '.pods-dependency .pods-depends-on, .pods-dependency .pods-excludes-on, .pods-dependency .pods-wildcard-on' ).hide();
+                $pods_roots.find( '.pods-dependency .pods-depends-on, .pods-dependency .pods-excludes-on, .pods-dependency .pods-wildcard-on' ).hide();
 
                 // Handle dependent toggle
                 $( '.pods-admin, .pods-form-front, .pods-form-settings' ).on( 'change', '.pods-dependent-toggle[data-name-clean]', function ( e ) {
@@ -1326,10 +1330,10 @@
                 } );
 
                 if ( 'undefined' != typeof init && init ) {
-                    $( '.pods-dependency' ).find( '.pods-dependent-toggle' ).trigger( 'change' );
+                    $pods_roots.find( '.pods-dependency .pods-dependent-toggle' ).trigger( 'change' );
                     // DFV fields load later.
                     $( window ).on( 'load', function() {
-	                    $( '.pods-dependency' ).find( '.pods-dependent-toggle' ).trigger( 'change' );
+	                    $( '.pods-admin, .pods-form-front, .pods-form-settings, form.pods-submittable' ).find( '.pods-dependency .pods-dependent-toggle' ).trigger( 'change' );
                     } );
                 }
             },
@@ -2036,10 +2040,19 @@
             		$submittable = $parentElement.closest( '.pods-submittable' );
 				}
 
-                $parentElement.find( '.pods-qtip' ).each( function ( index, element ) {
-                    $( element ).qtip( {
+                $parentElement.find( 'img.pods-qtip[data-pods-help]' ).each( function ( index, element ) {
+                    var $el = $( element );
+                    var alt = $el.attr( 'alt' ) || '';
+
+                    // Strip element overrides; name:false falls back to qtipopts which is removed.
+                    $el.removeAttr( 'data-qtipopts' ).removeData( 'qtipopts' );
+
+                    $el.qtip( {
+                        metadata: {
+                            name: false
+                        },
                         content: {
-                            attr: 'alt'
+                            text: $( '<div/>' ).text( alt )
                         },
                         style: {
                             classes: 'ui-tooltip-light ui-tooltip-shadow ui-tooltip-rounded'

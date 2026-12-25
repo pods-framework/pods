@@ -27,7 +27,13 @@ class PodsField_FileTest extends Pods_UnitTestCase {
 	public function tearDown(): void {
 		$this->set_tmp_upload_dir( null );
 
-		unset( $this->field );
+		wp_set_current_user( 0 );
+
+		if ( function_exists( 'set_current_screen' ) ) {
+			set_current_screen( 'front' );
+		}
+
+		unset( $GLOBALS['post'], $this->field );
 
 		parent::tearDown();
 	}
@@ -122,5 +128,254 @@ class PodsField_FileTest extends Pods_UnitTestCase {
 
 		$this->assertSame( '/var/www/wp-content/uploads/my-custom-dir', $result['path'] );
 		$this->assertSame( '/my-custom-dir', $result['subdir'] );
+	}
+
+	/**
+	 * @covers ::get_plupload_parent_post_id
+	 */
+	public function test_get_plupload_parent_post_id_returns_zero_for_front_end_create() {
+		$this->assertSame( 0, $this->field->get_plupload_parent_post_id( 'post_type', 0 ) );
+		$this->assertSame( 0, $this->field->get_plupload_parent_post_id( 'pod', 0 ) );
+	}
+
+	/**
+	 * @covers ::get_plupload_parent_post_id
+	 */
+	public function test_get_plupload_parent_post_id_uses_item_id_for_post_type_edit() {
+		$this->assertSame( 42, $this->field->get_plupload_parent_post_id( 'post_type', 42 ) );
+		$this->assertSame( 0, $this->field->get_plupload_parent_post_id( 'pod', 42 ) );
+	}
+
+	/**
+	 * @covers ::get_plupload_parent_post_id
+	 */
+	public function test_get_plupload_parent_post_id_uses_current_post_on_admin_post_screen() {
+		$host_page = $this->factory()->post->create_and_get( [
+			'post_type'   => 'page',
+			'post_status' => 'publish',
+		] );
+
+		$GLOBALS['post'] = $host_page;
+		set_current_screen( 'post' );
+
+		$this->assertSame( (int) $host_page->ID, $this->field->get_plupload_parent_post_id( 'post_type', 0 ) );
+	}
+
+	/**
+	 * @covers ::get_plupload_parent_post_id
+	 */
+	public function test_get_plupload_parent_post_id_ignores_global_post_on_front_end() {
+		$host_page = $this->factory()->post->create_and_get( [
+			'post_type'   => 'page',
+			'post_status' => 'publish',
+		] );
+
+		$GLOBALS['post'] = $host_page;
+		set_current_screen( 'front' );
+
+		$this->assertSame( 0, $this->field->get_plupload_parent_post_id( 'post_type', 0 ) );
+	}
+
+	/**
+	 * @covers ::get_upload_attachment_parent_id
+	 */
+	public function test_get_upload_attachment_parent_id_uses_item_or_zero() {
+		$this->assertSame( 55, $this->field->get_upload_attachment_parent_id( 'post_type', 55 ) );
+		$this->assertSame( 0, $this->field->get_upload_attachment_parent_id( 'post_type', 0 ) );
+		$this->assertSame( 0, $this->field->get_upload_attachment_parent_id( 'pod', 55 ) );
+	}
+
+	/**
+	 * @covers ::save
+	 */
+	public function test_save_reparents_unattached_attachment_to_item() {
+		$user_id = $this->factory()->user->create( [ 'role' => 'author' ] );
+		wp_set_current_user( $user_id );
+
+		$item_id = $this->factory()->post->create( [
+			'post_type'   => 'post',
+			'post_status' => 'draft',
+			'post_author' => $user_id,
+		] );
+
+		$attachment_id = $this->factory()->attachment->create_object( [
+			'file'           => 'test-unattached.jpg',
+			'post_parent'    => 0,
+			'post_mime_type' => 'image/jpeg',
+			'post_author'    => $user_id,
+		] );
+
+		$this->field->save(
+			[ $attachment_id ],
+			$item_id,
+			'resume',
+			[],
+			null,
+			[
+				'type' => 'post_type',
+				'name' => 'post',
+			],
+			(object) [ 'id' => $item_id ]
+		);
+
+		$attachment = get_post( $attachment_id );
+
+		$this->assertSame( $item_id, (int) $attachment->post_parent );
+	}
+
+	/**
+	 * @covers ::save
+	 */
+	public function test_save_reparents_owned_attachment_from_host_page() {
+		$user_id = $this->factory()->user->create( [ 'role' => 'author' ] );
+		wp_set_current_user( $user_id );
+
+		$host_page_id = $this->factory()->post->create( [
+			'post_type'   => 'page',
+			'post_status' => 'publish',
+		] );
+
+		$item_id = $this->factory()->post->create( [
+			'post_type'   => 'post',
+			'post_status' => 'draft',
+			'post_author' => $user_id,
+		] );
+
+		$attachment_id = $this->factory()->attachment->create_object( [
+			'file'           => 'test-host-page.jpg',
+			'post_parent'    => $host_page_id,
+			'post_mime_type' => 'image/jpeg',
+			'post_author'    => $user_id,
+		] );
+
+		$this->field->save(
+			[ $attachment_id ],
+			$item_id,
+			'resume',
+			[],
+			null,
+			[
+				'type' => 'post_type',
+				'name' => 'post',
+			],
+			(object) [ 'id' => $item_id ]
+		);
+
+		$attachment = get_post( $attachment_id );
+
+		$this->assertSame( $item_id, (int) $attachment->post_parent );
+	}
+
+	/**
+	 * @covers ::save
+	 */
+	public function test_save_does_not_reparent_someone_elses_attachment() {
+		$owner_id   = $this->factory()->user->create( [ 'role' => 'author' ] );
+		$current_id = $this->factory()->user->create( [ 'role' => 'administrator' ] );
+		wp_set_current_user( $current_id );
+
+		$host_page_id = $this->factory()->post->create( [
+			'post_type'   => 'page',
+			'post_status' => 'publish',
+		] );
+
+		$item_id = $this->factory()->post->create( [
+			'post_type'   => 'post',
+			'post_status' => 'draft',
+			'post_author' => $current_id,
+		] );
+
+		$attachment_id = $this->factory()->attachment->create_object( [
+			'file'           => 'test-other-owner.jpg',
+			'post_parent'    => $host_page_id,
+			'post_mime_type' => 'image/jpeg',
+			'post_author'    => $owner_id,
+		] );
+
+		$this->field->save(
+			[ $attachment_id ],
+			$item_id,
+			'resume',
+			[],
+			null,
+			[
+				'type' => 'post_type',
+				'name' => 'post',
+			],
+			(object) [ 'id' => $item_id ]
+		);
+
+		$attachment = get_post( $attachment_id );
+
+		$this->assertSame( $host_page_id, (int) $attachment->post_parent );
+	}
+
+	/**
+	 * @covers ::admin_ajax_upload
+	 */
+	public function test_admin_ajax_upload_denies_subscriber_without_form_access() {
+		$api = pods_api();
+
+		$pod_name = 'test_file_ajax_pod';
+		$pod_id   = $api->save_pod( [
+			'type'    => 'post_type',
+			'storage' => 'meta',
+			'name'    => $pod_name,
+			'public'  => 1,
+		] );
+
+		$this->assertIsInt( $pod_id );
+
+		$api->save_field( [
+			'pod_id' => $pod_id,
+			'name'   => 'resume',
+			'type'   => 'file',
+		] );
+
+		pods_init()->setup_content_types( true );
+
+		wp_set_current_user( 1 );
+
+		$item_id = pods( $pod_name )->add( [
+			'name'        => 'Admin owned upload target',
+			'post_status' => 'publish',
+			'post_author' => 1,
+		] );
+
+		$this->assertIsInt( $item_id );
+
+		$subscriber_id = $this->factory()->user->create( [ 'role' => 'subscriber' ] );
+		wp_set_current_user( $subscriber_id );
+
+		$field_name     = 'resume';
+		$uri_hash       = wp_hash( '/test-upload-form/' );
+		$id             = (int) $item_id;
+		$parent_post_id = 0;
+		$uid            = 'user_' . $subscriber_id;
+
+		$nonce_name = 'pods_upload:' . json_encode( [
+			'pod_name'       => $pod_name,
+			'field_name'     => $field_name,
+			'uid'            => $uid,
+			'uri_hash'       => $uri_hash,
+			'id'             => $id,
+			'parent_post_id' => $parent_post_id,
+		] );
+
+		$_POST = [
+			'action'     => 'pods_upload',
+			'method'     => 'upload',
+			'_wpnonce'   => wp_create_nonce( $nonce_name ),
+			'pod_name'   => $pod_name,
+			'field_name' => $field_name,
+			'uri_hash'   => $uri_hash,
+			'id'         => $id,
+			'post_id'    => $parent_post_id,
+		];
+
+		$this->expectException( \Exception::class );
+		$this->expectExceptionMessage( 'Unauthorized request' );
+
+		$this->field->admin_ajax_upload();
 	}
 }

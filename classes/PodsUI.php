@@ -392,9 +392,9 @@ class PodsUI {
 	public $row = [];
 
 	/**
-	 * @var array
+	 * @var array|null
 	 */
-	public $temp_row = [];
+	public $temp_row = null;
 
 	// actions
 	/**
@@ -5324,8 +5324,8 @@ class PodsUI {
 			$code = preg_replace_callback( '/({@(.*?)})/m', [ $this, 'do_magic_tags' ], $code );
 
 			if ( false !== $row ) {
-				$this->row = $this->temp_row;
-				unset( $this->temp_row );
+				$this->row      = $this->temp_row;
+				$this->temp_row = null;
 			}
 		}
 
@@ -5362,7 +5362,7 @@ class PodsUI {
 
 		$value = $this->get_field( $field_name );
 
-		if ( isset( $tag[1] ) && ! empty( $tag[1] ) && is_callable( $tag[1] ) && pods_access_callback_allowed( $tag[1] ) ) {
+		if ( isset( $tag[1] ) && ! empty( $tag[1] ) && is_callable( $tag[1] ) && pods_access_callback_allowed( $tag[1], [], $value ) ) {
 			$value = call_user_func_array( $tag[1], [ $value, $field_name, $this->row, &$this ] );
 		}
 

@@ -44,6 +44,8 @@ class AccessTest extends Pods_UnitTestCase {
 	public function tearDown(): void {
 		$this->public_pod = null;
 
+		unset( $_COOKIE[ 'wp-postpass_' . COOKIEHASH ] );
+
 		pods_update_setting( 'dynamic_features_allow', null );
 		pods_update_setting( 'dynamic_features_enabled', null );
 		pods_update_setting( 'show_access_restricted_messages', null );
@@ -51,6 +53,7 @@ class AccessTest extends Pods_UnitTestCase {
 		pods_update_setting( 'dynamic_features_allow_sql_clauses', null );
 		pods_update_setting( 'display_callbacks', null );
 		pods_update_setting( 'display_callbacks_allowed', null );
+		pods_update_setting( 'show_display_callback_notices', null );
 
 		pods_transient_clear( 'pods_dynamic_features_allow_sql_clauses' );
 
@@ -489,6 +492,7 @@ class AccessTest extends Pods_UnitTestCase {
 			'dynamic_features_allow_sql_clauses',
 			'display_callbacks',
 			'display_callbacks_allowed',
+			'show_display_callback_notices',
 		], array_keys( pods_access_settings_config() ) );
 	}
 
@@ -508,6 +512,43 @@ class AccessTest extends Pods_UnitTestCase {
 
 	public function test_pods_access_map_capabilities_returns_null_without_object() {
 		$this->assertNull( pods_access_map_capabilities( [] ) );
+	}
+
+	public function test_pods_access_restrict_pick_post_statuses_defaults_to_publish_for_anonymous() {
+		wp_set_current_user( 0 );
+
+		$allowed = pods_access_restrict_pick_post_statuses( 'post', [ 'publish', 'private', 'draft', '_pods_any' ] );
+
+		$this->assertSame( [ 'publish' ], $allowed );
+	}
+
+	public function test_pods_access_restrict_pick_post_statuses_allows_private_with_capability() {
+		$editor_id = $this->factory()->user->create( [ 'role' => 'editor' ] );
+		wp_set_current_user( $editor_id );
+
+		$allowed = pods_access_restrict_pick_post_statuses( 'post', [ 'publish', 'private', 'draft' ] );
+
+		$this->assertContains( 'publish', $allowed );
+		$this->assertContains( 'private', $allowed );
+		$this->assertContains( 'draft', $allowed );
+	}
+
+	public function test_pods_access_restrict_pick_post_statuses_strips_private_for_subscriber() {
+		$subscriber_id = $this->factory()->user->create( [ 'role' => 'subscriber' ] );
+		wp_set_current_user( $subscriber_id );
+
+		$allowed = pods_access_restrict_pick_post_statuses( 'post', [ 'publish', 'private', 'draft' ] );
+
+		$this->assertSame( [ 'publish' ], $allowed );
+	}
+
+	public function test_pods_access_restricted_pick_post_status_where_uses_publish_for_subscriber() {
+		$subscriber_id = $this->factory()->user->create( [ 'role' => 'subscriber' ] );
+		wp_set_current_user( $subscriber_id );
+
+		$where = pods_access_restricted_pick_post_status_where( 'post', [ '_pods_any' ] );
+
+		$this->assertSame( "`t`.`post_status` = 'publish'", $where );
 	}
 
 	/*
@@ -733,12 +774,13 @@ class AccessTest extends Pods_UnitTestCase {
 
 	public function test_pods_access_callback_allowed_respects_allowed_list_when_customized() {
 		pods_update_setting( 'display_callbacks', 'customized' );
-		pods_update_setting( 'display_callbacks_allowed', 'esc_attr,esc_html' );
+		pods_update_setting( 'display_callbacks_allowed', 'custom_pods_callback_esc_attr,custom_pods_callback_esc_html' );
 
-		$this->assertTrue( pods_access_callback_allowed( 'esc_html' ) );
-		$this->assertTrue( pods_access_callback_allowed( 'esc_attr' ) );
+		$this->assertTrue( pods_access_callback_allowed( 'custom_pods_callback_esc_html' ) );
+		$this->assertTrue( pods_access_callback_allowed( 'custom_pods_callback_esc_attr' ) );
 		// Not part of the explicit allow list.
-		$this->assertFalse( pods_access_callback_allowed( 'strtoupper' ) );
+		$this->assertFalse( pods_access_callback_allowed( 'mb_strtoupper' ) );
+		$this->assertFalse( pods_access_callback_allowed( 'esc_html__' ) );
 	}
 
 	public function test_pods_access_callback_allowed_disabled_blocks_all_string_callbacks() {
@@ -754,6 +796,36 @@ class AccessTest extends Pods_UnitTestCase {
 	 * pods_access_bleep_placeholder() / pods_access_bleep_text() /
 	 * pods_access_bleep_data() / pods_access_bleep_items().
 	 */
+
+	public function test_pods_access_can_display_user_data_denies_anonymous() {
+		wp_set_current_user( 0 );
+
+		$this->assertFalse( pods_access_can_display_user_data() );
+	}
+
+	public function test_pods_access_can_display_user_data_allows_admin() {
+		wp_set_current_user( 1 );
+
+		$this->assertTrue( pods_access_can_display_user_data() );
+	}
+
+	public function test_pods_access_bleep_data_bleeps_user_email_without_capability() {
+		wp_set_current_user( 0 );
+
+		$placeholder = pods_access_bleep_placeholder();
+
+		$data = (object) [
+			'user_email'   => 'secret@example.com',
+			'user_login'   => 'secretuser',
+			'display_name' => 'Public Name',
+		];
+
+		$bleeped = pods_access_bleep_data( $data );
+
+		$this->assertEquals( $placeholder, $bleeped->user_email );
+		$this->assertEquals( $placeholder, $bleeped->user_login );
+		$this->assertEquals( 'Public Name', $bleeped->display_name );
+	}
 
 	public function test_pods_access_bleep_placeholder() {
 		$this->assertEquals( '****************', pods_access_bleep_placeholder() );
@@ -880,6 +952,7 @@ class AccessTest extends Pods_UnitTestCase {
 			'LOAD_FILE("/etc/passwd")',
 			'EXTRACTVALUE(1, CONCAT(0x7e, VERSION()))',
 			'UPDATEXML(1, 1, 1)',
+			'ASCII("A")',
 			'FROM_BASE64("x")',
 			'TO_BASE64("x")',
 			'UNHEX("41")',
@@ -895,6 +968,28 @@ class AccessTest extends Pods_UnitTestCase {
 			'sleep(5)',
 			// Whitespace before the parenthesis is still caught.
 			'SLEEP (5)',
+			// Boundary-aware matching should still catch function tokens after punctuation.
+			'a,SLEEP(5)',
+			// Backtick-adjacent function token should still be detected.
+			'`col`+SLEEP(5)',
+			// MySQL/MariaDB allow a backtick-quoted function name to still be
+			// called as a function; this must not evade detection.
+			'`SLEEP`(5)',
+			'"SLEEP"(5)',
+			'1,`LOAD_FILE`("/etc/passwd")',
+			'1,"LOAD_FILE"("/etc/passwd")',
+			'`version`()',
+			'"version"()',
+			"SLEEP\x0B(5)",
+			"SLEEP\x0C(5)",
+			"SLEEP\x0D(5)",
+			"SLEEP\x09(5)",
+			"SLEEP\x0A(5)",
+			"LOAD_FILE\x0B(\"/etc/passwd\")",
+			"LOAD_FILE\x0C(\"/etc/passwd\")",
+			"LOAD_FILE\x0D(\"/etc/passwd\")",
+			"LOAD_FILE\x09(\"/etc/passwd\")",
+			"LOAD_FILE\x0A(\"/etc/passwd\")",
 		];
 
 		foreach ( $blocked as $sql ) {
@@ -915,6 +1010,10 @@ class AccessTest extends Pods_UnitTestCase {
 			// Contains "sleep"/"user" but not as a function call.
 			'sleep_minutes > 5',
 			'user_id = 1',
+			// Backtick-quoted identifier that merely contains the name, not a call.
+			'`sleep_minutes`>5',
+			'`user_id`=1',
+			'load_file_path = "/tmp/data"',
 		];
 
 		foreach ( $allowed as $sql ) {
@@ -930,7 +1029,32 @@ class AccessTest extends Pods_UnitTestCase {
 		$this->assertFalse( pods_access_sql_fragment_disallow_unsafe_functions( false, 'post_title' ) );
 	}
 
+	public function test_pods_access_sql_fragment_disallow_unsafe_hexadecimal_blocks_hex_literals() {
+		$blocked = [
+			'0x7e',
+			'0XFF',
+			'CONCAT(0x7e, VERSION())',
+			'a = 0x1f',
+			'0x10 + 5',
+		];
+
+		foreach ( $blocked as $sql ) {
+			$this->assertFalse(
+				pods_access_sql_fragment_disallow_unsafe_hexadecimal( true, $sql ),
+				sprintf( 'Expected "%s" to be disallowed.', $sql )
+			);
+		}
+	}
+
+	public function test_pods_access_sql_fragment_disallow_unsafe_hexadecimal_allows_safe_clauses() {
+		$this->assertTrue( pods_access_sql_fragment_disallow_unsafe_hexadecimal( true, 'menu_order ASC' ) );
+		$this->assertTrue( pods_access_sql_fragment_disallow_unsafe_hexadecimal( true, 'post_title = "not-hex"' ) );
+		$this->assertTrue( pods_access_sql_fragment_disallow_unsafe_hexadecimal( true, 'meta_value = 255' ) );
+	}
+
 	public function test_pods_access_sql_fragment_disallow_unsafe_tables_blocks_system_tables() {
+		global $wpdb;
+
 		$blocked = [
 			'information_schema.tables',
 			'mysql.user',
@@ -940,6 +1064,12 @@ class AccessTest extends Pods_UnitTestCase {
 			'`information_schema`.`tables`',
 			// Whitespace around the separator must not evade the check.
 			'information_schema . tables',
+			// Sensitive WordPress tables.
+			$wpdb->users . '.user_pass',
+			$wpdb->usermeta . '.meta_value',
+			$wpdb->options . '.option_value',
+			'`' . $wpdb->users . '`.`user_pass`',
+			$wpdb->users . ' . user_pass',
 		];
 
 		foreach ( $blocked as $sql ) {
@@ -976,6 +1106,23 @@ class AccessTest extends Pods_UnitTestCase {
 			'id INTO OUTFILE "/tmp/x"',
 			'id INTO DUMPFILE "/tmp/x"',
 			'LOAD DATA INFILE "/tmp/x"',
+			'id INTO`OUTFILE`"/tmp/x"',
+			'id INTO"OUTFILE" "/tmp/x"',
+			"id INTO\x0BOUTFILE \"/tmp/x\"",
+			"id INTO\x0COUTFILE \"/tmp/x\"",
+			"id INTO\x0DOUTFILE \"/tmp/x\"",
+			"id INTO\x09OUTFILE \"/tmp/x\"",
+			"id INTO\x0AOUTFILE \"/tmp/x\"",
+			"id INTO\tOUTFILE \"/tmp/x\"",
+			"id INTO\nDUMPFILE \"/tmp/x\"",
+			'LOAD`DATA`INFILE"/tmp/x"',
+			'LOAD"DATA"INFILE "/tmp/x"',
+			"LOAD\x0B DATA INFILE \"/tmp/x\"",
+			"LOAD\x0C DATA INFILE \"/tmp/x\"",
+			"LOAD\x0D DATA INFILE \"/tmp/x\"",
+			"LOAD\x09DATA INFILE \"/tmp/x\"",
+			"LOAD\x0ADATA INFILE \"/tmp/x\"",
+			"LOAD\tDATA INFILE \"/tmp/x\"",
 			'id; DROP TABLE wp_users',
 		];
 
@@ -992,6 +1139,8 @@ class AccessTest extends Pods_UnitTestCase {
 		$this->assertTrue( pods_access_sql_fragment_disallow_unsafe_keywords( true, 'union_id = 1' ) );
 		$this->assertTrue( pods_access_sql_fragment_disallow_unsafe_keywords( true, 'reunion_count > 0' ) );
 		$this->assertTrue( pods_access_sql_fragment_disallow_unsafe_keywords( true, 'menu_order ASC' ) );
+		$this->assertTrue( pods_access_sql_fragment_disallow_unsafe_keywords( true, 'load_data_flag = 1' ) );
+		$this->assertTrue( pods_access_sql_fragment_disallow_unsafe_keywords( true, '`load_data_flag` = 1' ) );
 	}
 
 	public function test_pods_access_sql_fragment_disallow_mismatch_parenthesis() {
@@ -1012,40 +1161,223 @@ class AccessTest extends Pods_UnitTestCase {
 		$this->assertTrue( pods_access_sql_fragment_disallow_subqueries( true, 'selected_flag = 1' ) );
 		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, 'SELECT id FROM wp_users' ) );
 		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, '(SELECT id FROM wp_users)' ) );
+		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, '(SELECT`id`FROM`wp_users`)' ) );
+		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, "SELECT\x0B id FROM wp_users" ) );
+		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, "SELECT\x0C id FROM wp_users" ) );
+		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, "SELECT\x0D id FROM wp_users" ) );
+		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, "SELECT\x09id FROM wp_users" ) );
+		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, "SELECT\x0Aid FROM wp_users" ) );
+		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, "SELECT\tid FROM wp_users" ) );
+		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, "SELECT\nid FROM wp_users" ) );
 		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, 'select id' ) );
+		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, 'SELECT`id`FROM`wp_users`' ) );
+		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, 'SELECT"id"FROM"wp_users"' ) );
+		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, "SELECT\t`id`FROM`wp_users`" ) );
 	}
 
 	public function test_pods_access_sql_fragment_disallow_post_status_ignores_non_where_having() {
-		$this->assertTrue( pods_access_sql_fragment_disallow_post_status( true, 'post_status = "draft"', 'SELECT', [] ) );
-		$this->assertTrue( pods_access_sql_fragment_disallow_post_status( true, 'post_status = "draft"', 'ORDER BY', [] ) );
+		$this->assertTrue( pods_access_sql_fragment_disallow_post_status( true, 'post_status = "draft"', 'SELECT', [], (object) [ 'from' => 'dynamic-embed' ] ) );
+		$this->assertTrue( pods_access_sql_fragment_disallow_post_status( true, 'post_status = "draft"', 'ORDER BY', [], (object) [ 'from' => 'dynamic-embed' ] ) );
+		$this->assertTrue( pods_access_sql_fragment_disallow_post_status( true, '`post_status`="draft"', 'SELECT', [], (object) [ 'from' => 'dynamic-embed' ] ) );
 	}
 
 	public function test_pods_access_sql_fragment_disallow_post_status_allows_where_without_post_status() {
-		$this->assertTrue( pods_access_sql_fragment_disallow_post_status( true, 'post_title = "x"', 'WHERE', [] ) );
+		$this->assertTrue( pods_access_sql_fragment_disallow_post_status( true, 'post_title = "x"', 'WHERE', [], (object) [ 'from' => 'dynamic-embed' ] ) );
+		$this->assertTrue( pods_access_sql_fragment_disallow_post_status( true, '`post_title`="x"', 'WHERE', [], (object) [ 'from' => 'dynamic-embed' ] ) );
 	}
 
 	public function test_pods_access_sql_fragment_disallow_post_status_blocks_post_status_in_where_for_non_admin() {
 		wp_set_current_user( 0 );
 
-		$this->assertFalse( pods_access_sql_fragment_disallow_post_status( true, 'post_status = "draft"', 'WHERE', [] ) );
-		$this->assertFalse( pods_access_sql_fragment_disallow_post_status( true, 'post_status = "draft"', 'HAVING', [] ) );
+		$this->assertFalse( pods_access_sql_fragment_disallow_post_status( true, 'post_status = "draft"', 'WHERE', [], (object) [ 'from' => 'dynamic-embed' ] ) );
+		$this->assertFalse( pods_access_sql_fragment_disallow_post_status( true, 'post_status = "draft"', 'HAVING', [], (object) [ 'from' => 'dynamic-embed' ] ) );
+		$this->assertFalse( pods_access_sql_fragment_disallow_post_status( true, 'post_status="draft"', 'WHERE', [], (object) [ 'from' => 'dynamic-embed' ] ) );
+		$this->assertFalse( pods_access_sql_fragment_disallow_post_status( true, '`post_status` = "draft"', 'WHERE', [], (object) [ 'from' => 'dynamic-embed' ] ) );
+		$this->assertFalse( pods_access_sql_fragment_disallow_post_status( true, '"post_status" = "draft"', 'WHERE', [], (object) [ 'from' => 'dynamic-embed' ] ) );
+		$this->assertFalse( pods_access_sql_fragment_disallow_post_status( true, '`post_status`="draft"', 'HAVING', [], (object) [ 'from' => 'dynamic-embed' ] ) );
+		$this->assertFalse( pods_access_sql_fragment_disallow_post_status( true, '"post_status"="draft"', 'HAVING', [], (object) [ 'from' => 'dynamic-embed' ] ) );
+	}
+
+	public function test_pods_access_sql_fragment_disallow_post_status_allows_publish_with_backticks_for_non_restricted_params() {
+		wp_set_current_user( 0 );
+
+		$this->assertTrue( pods_access_sql_fragment_disallow_post_status( true, '`post_status` = "publish"', 'WHERE', [], (object) [ 'from' => 'dynamic-embed' ] ) );
+		$this->assertTrue( pods_access_sql_fragment_disallow_post_status( true, 'post_status="publish"', 'WHERE', [], (object) [ 'from' => 'dynamic-embed' ] ) );
+		$this->assertTrue( pods_access_sql_fragment_disallow_post_status( true, '`post_status`="publish"', 'WHERE', [], (object) [ 'from' => 'dynamic-embed' ] ) );
+		$this->assertTrue( pods_access_sql_fragment_disallow_post_status( true, '"post_status"="publish"', 'WHERE', [], (object) [ 'from' => 'dynamic-embed' ] ) );
 	}
 
 	public function test_pods_access_sql_fragment_is_allowed_allows_simple_clauses() {
-		$this->assertTrue( pods_access_sql_fragment_is_allowed( 'post_title', 'SELECT' ) );
-		$this->assertTrue( pods_access_sql_fragment_is_allowed( 'menu_order ASC', 'ORDER BY' ) );
+		$this->assertTrue( pods_access_sql_fragment_is_allowed( 'post_title', 'SELECT', [], (object) [ 'from' => 'dynamic-embed' ] ) );
+		$this->assertTrue( pods_access_sql_fragment_is_allowed( 'menu_order ASC', 'ORDER BY', [], (object) [ 'from' => 'dynamic-embed' ] ) );
 	}
 
 	public function test_pods_access_sql_fragment_is_allowed_blocks_dangerous_clauses() {
 		// Confirms each disallow_* filter is registered on the aggregate filter.
-		$this->assertFalse( pods_access_sql_fragment_is_allowed( 'SLEEP(5)', 'SELECT' ) );
-		$this->assertFalse( pods_access_sql_fragment_is_allowed( 'SL/*x*/EEP(5)', 'SELECT' ) );
-		$this->assertFalse( pods_access_sql_fragment_is_allowed( '@@datadir', 'ORDER BY' ) );
-		$this->assertFalse( pods_access_sql_fragment_is_allowed( '`information_schema`.`tables`', 'SELECT' ) );
-		$this->assertFalse( pods_access_sql_fragment_is_allowed( 'id; DROP TABLE wp_users', 'SELECT' ) );
-		$this->assertFalse( pods_access_sql_fragment_is_allowed( 'a -- x', 'SELECT' ) );
-		$this->assertFalse( pods_access_sql_fragment_is_allowed( '1 UNION SELECT 1', 'SELECT' ) );
-		$this->assertFalse( pods_access_sql_fragment_is_allowed( 'CONCAT(a, b', 'SELECT' ) );
+		$this->assertFalse( pods_access_sql_fragment_is_allowed( 'SLEEP(5)', 'SELECT', [], (object) [ 'from' => 'dynamic-embed' ] ) );
+		$this->assertFalse( pods_access_sql_fragment_is_allowed( "SLEEP\t(5)", 'SELECT', [], (object) [ 'from' => 'dynamic-embed' ] ) );
+		$this->assertFalse( pods_access_sql_fragment_is_allowed( '`SLEEP`(5)', 'SELECT', [], (object) [ 'from' => 'dynamic-embed' ] ) );
+		$this->assertFalse( pods_access_sql_fragment_is_allowed( 'SL/*x*/EEP(5)', 'SELECT', [], (object) [ 'from' => 'dynamic-embed' ] ) );
+		$this->assertFalse( pods_access_sql_fragment_is_allowed( '@@datadir', 'ORDER BY', [], (object) [ 'from' => 'dynamic-embed' ] ) );
+		$this->assertFalse( pods_access_sql_fragment_is_allowed( '0x7e', 'SELECT', [], (object) [ 'from' => 'dynamic-embed' ] ) );
+		$this->assertFalse( pods_access_sql_fragment_is_allowed( '`information_schema`.`tables`', 'SELECT', [], (object) [ 'from' => 'dynamic-embed' ] ) );
+		$this->assertFalse( pods_access_sql_fragment_is_allowed( 'id; DROP TABLE wp_users', 'SELECT', [], (object) [ 'from' => 'dynamic-embed' ] ) );
+		$this->assertFalse( pods_access_sql_fragment_is_allowed( 'a -- x', 'SELECT', [], (object) [ 'from' => 'dynamic-embed' ] ) );
+		$this->assertFalse( pods_access_sql_fragment_is_allowed( '1 UNION SELECT 1', 'SELECT', [], (object) [ 'from' => 'dynamic-embed' ] ) );
+		$this->assertFalse( pods_access_sql_fragment_is_allowed( 'CONCAT(a, b', 'SELECT', [], (object) [ 'from' => 'dynamic-embed' ] ) );
+		$this->assertFalse( pods_access_sql_fragment_is_allowed( 'LOAD`DATA`INFILE "/tmp/x"', 'SELECT', [], (object) [ 'from' => 'dynamic-embed' ] ) );
+	}
+
+	public function test_pods_current_user_can_access_form_feature_allows_unrestricted_public_add() {
+		wp_set_current_user( 0 );
+
+		$pod = $this->public_pod->pod_data;
+
+		$this->assertTrue( pods_current_user_can_access_form_feature( $pod, 0 ) );
+	}
+
+	public function test_pods_current_user_can_access_form_feature_denies_subscriber_edit_without_caps() {
+		wp_set_current_user( 1 );
+
+		$item_id = $this->public_pod->add( [
+			'name'        => 'Admin owned for form feature',
+			'post_status' => 'publish',
+			'post_author' => 1,
+		] );
+
+		$this->assertIsInt( $item_id );
+
+		$subscriber_id = wp_insert_user( [
+			'user_login' => 'test_form_feature_sub_' . wp_generate_password( 6, false ),
+			'user_email' => 'test_form_feature_sub_' . wp_generate_password( 6, false ) . '@test.local',
+			'user_pass'  => 'hayyyyyy',
+			'role'       => 'subscriber',
+		] );
+
+		$this->assertIsInt( $subscriber_id );
+
+		wp_set_current_user( $subscriber_id );
+
+		$pod = $this->public_pod->pod_data;
+
+		$this->assertFalse( pods_current_user_can_access_form_feature( $pod, $item_id ) );
+	}
+
+	public function test_pods_current_user_can_access_form_feature_allows_admin_edit() {
+		wp_set_current_user( 1 );
+
+		$item_id = $this->public_pod->add( [
+			'name'        => 'Admin edit form feature',
+			'post_status' => 'publish',
+			'post_author' => 1,
+		] );
+
+		$this->assertIsInt( $item_id );
+
+		$pod = $this->public_pod->pod_data;
+
+		$this->assertTrue( pods_current_user_can_access_form_feature( $pod, $item_id ) );
+	}
+
+	private function set_post_password_cookie( string $password ) {
+		require_once ABSPATH . WPINC . '/class-phpass.php';
+		$hasher = new \PasswordHash( 8, true );
+
+		$_COOKIE['wp-postpass_' . COOKIEHASH] = $hasher->HashPassword( wp_unslash( $password ) );
+	}
+
+	public function test_pods_access_callback_allowed_permits_get_the_title_for_public_post() {
+		wp_set_current_user( 0 );
+
+		$post_id = wp_insert_post( [
+			'post_title'  => 'Public callback title',
+			'post_status' => 'publish',
+			'post_type'   => 'post',
+			'post_author' => 1,
+		] );
+
+		$this->assertIsInt( $post_id );
+
+		$this->assertTrue( pods_access_callback_allowed( 'get_the_title', [], $post_id ) );
+	}
+
+	public function test_pods_access_callback_allowed_blocks_get_the_title_for_private_post_for_anonymous() {
+		wp_set_current_user( 0 );
+
+		$post_id = wp_insert_post( [
+			'post_title'  => 'Private callback title',
+			'post_status' => 'private',
+			'post_type'   => 'post',
+			'post_author' => 1,
+		] );
+
+		$this->assertIsInt( $post_id );
+
+		$this->assertFalse( pods_access_callback_allowed( 'get_the_title', [], $post_id ) );
+	}
+
+	public function test_pods_access_callback_allowed_blocks_get_the_title_for_draft_post_for_anonymous() {
+		wp_set_current_user( 0 );
+
+		$post_id = wp_insert_post( [
+			'post_title'  => 'Draft callback title',
+			'post_status' => 'draft',
+			'post_type'   => 'post',
+			'post_author' => 1,
+		] );
+
+		$this->assertIsInt( $post_id );
+
+		$this->assertFalse( pods_access_callback_allowed( 'get_the_title', [], $post_id ) );
+	}
+
+	public function test_pods_access_callback_allowed_blocks_get_the_title_for_password_post_without_cookie() {
+		wp_set_current_user( 0 );
+
+		$post_id = wp_insert_post( [
+			'post_title'    => 'Password callback title',
+			'post_status'   => 'publish',
+			'post_type'     => 'post',
+			'post_author'   => 1,
+			'post_password' => 'secretpass',
+		] );
+
+		$this->assertIsInt( $post_id );
+
+		$this->assertFalse( pods_access_callback_allowed( 'get_the_title', [], $post_id ) );
+	}
+
+	public function test_pods_access_callback_allowed_permits_get_the_title_for_password_post_with_cookie() {
+		wp_set_current_user( 0 );
+
+		$post_id = wp_insert_post( [
+			'post_title'    => 'Password unlocked callback title',
+			'post_status'   => 'publish',
+			'post_type'     => 'post',
+			'post_author'   => 1,
+			'post_password' => 'secretpass',
+		] );
+
+		$this->assertIsInt( $post_id );
+
+		$this->set_post_password_cookie( 'secretpass' );
+
+		$this->assertTrue( pods_access_callback_allowed( 'get_the_title', [], $post_id ) );
+	}
+
+	public function test_pods_access_callback_allowed_permits_get_the_title_for_private_post_for_admin() {
+		wp_set_current_user( 1 );
+
+		$post_id = wp_insert_post( [
+			'post_title'  => 'Private admin callback title',
+			'post_status' => 'private',
+			'post_type'   => 'post',
+			'post_author' => 1,
+		] );
+
+		$this->assertIsInt( $post_id );
+
+		$this->assertTrue( pods_access_callback_allowed( 'get_the_title', [], $post_id ) );
 	}
 
 }

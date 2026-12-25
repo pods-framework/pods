@@ -300,7 +300,7 @@ final class PodsI18n {
 
 		$context = [
 			'is_admin'            => is_admin(),
-			'is_ajax'             => defined( 'DOING_AJAX' ) && DOING_AJAX,
+			'is_ajax'             => wp_doing_ajax(),
 			'is_pods_ajax'        => $pods_ajax,
 			'current_page'        => '',
 			'current_object_type' => '',

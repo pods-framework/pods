@@ -56,6 +56,7 @@ class PodsField_Text extends PodsField {
 						'label'   => __( 'Trim extra whitespace before/after contents', 'pods' ),
 						'default' => 1,
 						'type'    => 'boolean',
+						'help'    => __( 'Remove leading and trailing whitespace from the field value. If no HTML tags are allowed, the value is always trimmed when using an official WordPress function to remove HTML tags.', 'pods' ),
 					],
 					static::$type . '_trim_lines'       => [
 						'label'   => __( 'Trim whitespace at the end of lines', 'pods' ),
@@ -81,7 +82,7 @@ class PodsField_Text extends PodsField {
 					static::$type . '_sanitize_html'    => [
 						'label'      => __( 'Sanitize HTML', 'pods' ),
 						'default'    => 1,
-						'help'       => __( 'This sanitizes things like script tags and other content not normally allowed in WordPress content. Disable this only if you trust users who will have access to enter content into this field.', 'pods' ),
+						'help'       => __( 'This sanitizes things like script tags and other content not normally allowed in WordPress content. It applies when Allow HTML is enabled (or when output is sanitized directly). Disable this only if you trust users who will have access to enter content into this field.', 'pods' ),
 						'type'       => 'boolean',
 						'dependency' => true,
 					],
@@ -143,9 +144,8 @@ class PodsField_Text extends PodsField {
 	 * {@inheritdoc}
 	 */
 	public function display( $value = null, $name = null, $options = null, $pod = null, $id = null ) {
-		$value = $this->strip_html( $value, $options );
-		$value = $this->strip_shortcodes( $value, $options );
-		$value = $this->trim_whitespace( $value, $options );
+		$options = $this->normalize_options( $options );
+		$value   = $this->strip_and_trim( $value, $options );
 
 		if ( 1 === (int) pods_v( static::$type . '_allow_shortcode', $options ) ) {
 			$value = do_shortcode( $value );
@@ -229,11 +229,10 @@ class PodsField_Text extends PodsField {
 	 * {@inheritdoc}
 	 */
 	public function pre_save( $value, $id = null, $name = null, $options = null, $fields = null, $pod = null, $params = null ) {
-		$value = $this->strip_html( $value, $options );
-		$value = $this->strip_shortcodes( $value, $options );
-		$value = $this->trim_whitespace( $value, $options );
+		$options = $this->normalize_options( $options );
+		$value   = $this->strip_and_trim( $value, $options );
 
-		$length = (int) pods_v( static::$type . '_max_length', $options, 255 );
+		$length = (int) pods_v( static::$type . '_max_length', $options );
 
 		if ( 0 < $length && $length < pods_mb_strlen( $value ) ) {
 			$value = pods_mb_substr( $value, 0, $length );
@@ -246,11 +245,10 @@ class PodsField_Text extends PodsField {
 	 * {@inheritdoc}
 	 */
 	public function ui( $id, $value, $name = null, $options = null, $fields = null, $pod = null ) {
-		$value = $this->strip_html( $value, $options );
-		$value = $this->strip_shortcodes( $value, $options );
-		$value = $this->trim_whitespace( $value, $options );
+		$options = $this->normalize_options( $options );
+		$value   = $this->strip_and_trim( $value, $options );
 
-		if ( 0 === (int) pods_v( static::$type . '_allow_html', $options, 0, true ) ) {
+		if ( 0 === (int) pods_v( static::$type . '_allow_html', $options ) ) {
 			$value = wp_trim_words( $value );
 		}
 

@@ -2,6 +2,8 @@
 
 namespace Pods_Unit_Tests\Pods\Field;
 
+use Pods\API\Whatsit\Value_Field;
+use Pods\Whatsit\Field;
 use Pods_Unit_Tests\Pods_UnitTestCase;
 use PodsField_Text;
 
@@ -371,5 +373,353 @@ class PodsField_TextTest extends Pods_UnitTestCase {
 		$options['text_allowed_html_tags'] = 'strong em';
 
 		$this->assertEquals( '<strong><em>foo</em></strong>', $this->field->strip_html( '<div><strong><em>foo</em></strong></div>', $options ) );
+	}
+
+	/**
+	 * @covers PodsField_Text::normalize_options
+	 */
+	public function test_method_exists_normalize_options() {
+		$this->assertTrue( method_exists( 'PodsField_Text', 'normalize_options' ) );
+	}
+
+	/**
+	 * @covers  PodsField_Text::normalize_options
+	 * @depends test_method_exists_normalize_options
+	 */
+	public function test_method_normalize_options_null_applies_defaults() {
+		$options = $this->field->normalize_options( null );
+
+		$this->assertIsArray( $options );
+		$this->assertSame( 0, $options['text_allow_html'] );
+		$this->assertSame( 1, $options['text_sanitize_html'] );
+		$this->assertSame( 0, $options['text_allow_shortcode'] );
+		$this->assertSame( 1, $options['text_trim'] );
+	}
+
+	/**
+	 * @covers  PodsField_Text::normalize_options
+	 * @depends test_method_exists_normalize_options
+	 */
+	public function test_method_normalize_options_preserves_set_values() {
+		$options = $this->field->normalize_options( [
+			'text_allow_html' => 1,
+			'text_trim'       => 0,
+		] );
+
+		$this->assertSame( 1, $options['text_allow_html'] );
+		$this->assertSame( 0, $options['text_trim'] );
+		$this->assertSame( 1, $options['text_sanitize_html'] );
+	}
+
+	/**
+	 * @covers  PodsField_Text::normalize_options
+	 * @depends test_method_exists_normalize_options
+	 */
+	public function test_method_normalize_options_object() {
+		$options = $this->field->normalize_options( (object) [ 'text_max_length' => 100 ] );
+
+		$this->assertIsArray( $options );
+		$this->assertSame( 100, $options['text_max_length'] );
+		$this->assertSame( 0, $options['text_allow_html'] );
+	}
+
+	/**
+	 * @covers  PodsField_Text::normalize_options
+	 * @depends test_method_exists_normalize_options
+	 */
+	public function test_method_normalize_options_whatsit_field_preserves_args() {
+		$field_options = new Field(
+			[
+				'name'            => 'plain_text',
+				'type'            => 'text',
+				'text_max_length' => 100,
+				'text_allow_html' => 1,
+			]
+		);
+
+		$options = $this->field->normalize_options( $field_options );
+
+		$this->assertIsArray( $options );
+		$this->assertSame( 100, $options['text_max_length'] );
+		$this->assertSame( 1, $options['text_allow_html'] );
+		$this->assertSame( 1, $options['text_sanitize_html'] );
+	}
+
+	/**
+	 * @covers  PodsField_Text::normalize_options
+	 * @depends test_method_exists_normalize_options
+	 */
+	public function test_method_normalize_options_value_field_preserves_args() {
+		$field_options = new Value_Field(
+			new Field(
+				[
+					'name'            => 'plain_text',
+					'type'            => 'text',
+					'text_max_length' => 100,
+					'text_allow_html' => 1,
+				]
+			)
+		);
+
+		$options = $this->field->normalize_options( $field_options );
+
+		$this->assertIsArray( $options );
+		$this->assertSame( 100, $options['text_max_length'] );
+		$this->assertSame( 1, $options['text_allow_html'] );
+		$this->assertSame( 1, $options['text_sanitize_html'] );
+	}
+
+	/**
+	 * @covers PodsField_Text::strip_and_trim
+	 */
+	public function test_method_exists_strip_and_trim() {
+		$this->assertTrue( method_exists( 'PodsField_Text', 'strip_and_trim' ) );
+	}
+
+	/**
+	 * @covers  PodsField_Text::strip_and_trim
+	 * @depends test_method_exists_strip_and_trim
+	 */
+	public function test_method_strip_and_trim_strips_html_by_default() {
+		$this->assertEquals( 'foo', $this->field->strip_and_trim( '  <em>foo</em>  ', [] ) );
+	}
+
+	/**
+	 * @covers  PodsField_Text::strip_and_trim
+	 * @depends test_method_exists_strip_and_trim
+	 */
+	public function test_method_strip_and_trim_strips_shortcodes_when_not_allowed() {
+		add_shortcode( 'fooshortcode', static function () {
+			return 'SHORTCODE';
+		} );
+
+		$result = $this->field->strip_and_trim( 'before [fooshortcode] after', [] );
+
+		$this->assertStringNotContainsString( '[fooshortcode]', $result );
+		$this->assertStringNotContainsString( 'SHORTCODE', $result );
+	}
+
+	/**
+	 * @covers  PodsField_Text::trim_whitespace
+	 */
+	public function test_method_trim_whitespace_missing_trim_key_trims_after_normalize() {
+		$options = $this->field->normalize_options( [] );
+
+		unset( $options['text_trim'] );
+
+		/*
+		 * After normalize_options defaults are applied; when the key is missing again,
+		 * trim_whitespace last-resort fallback is now 1.
+		 */
+		$this->assertEquals( 'foo', $this->field->trim_whitespace( '  foo  ', $options ) );
+	}
+
+	/**
+	 * @covers  PodsField_Text::trim_whitespace
+	 */
+	public function test_method_trim_whitespace_trim_extra_lines() {
+		$options = [
+			'text_trim'             => 1,
+			'text_trim_extra_lines' => 1,
+			'text_trim_lines'       => 0,
+			'text_trim_p_brs'       => 0,
+		];
+
+		$input    = "line1\n\n\n\nline2";
+		$expected = "line1\n\nline2";
+
+		$this->assertEquals( $expected, $this->field->trim_whitespace( $input, $options ) );
+	}
+
+	/**
+	 * @covers  PodsField_Text::display
+	 */
+	public function test_method_display_does_not_run_shortcodes_when_option_absent() {
+		add_shortcode( 'fooshortcode', static function () {
+			return 'SHORTCODE';
+		} );
+
+		$result = $this->field->display( 'hello [fooshortcode]', null, [] );
+
+		$this->assertStringNotContainsString( 'SHORTCODE', $result );
+	}
+
+	/**
+	 * @covers PodsField_Text::pre_save
+	 */
+	public function test_pre_save_default_strips_html_shortcodes_and_trims() {
+		add_shortcode( 'fooshortcode', static function () {
+			return 'SHORTCODE';
+		} );
+
+		$result = $this->field->pre_save( '  <em>hello</em> [fooshortcode]  ', null, null, [] );
+
+		$this->assertEquals( 'hello', $result );
+	}
+
+	/**
+	 * @covers PodsField_Text::pre_save
+	 */
+	public function test_pre_save_allow_html_on_keeps_allowed_tags() {
+		$options = [
+			'text_allow_html'        => 1,
+			'text_allowed_html_tags' => 'strong em',
+			'text_sanitize_html'     => 1,
+		];
+
+		$result = $this->field->pre_save( '<div><strong>ok</strong></div><script>bad</script>', null, null, $options );
+
+		$this->assertStringContainsString( '<strong>ok</strong>', $result );
+		$this->assertStringNotContainsString( '<div>', $result );
+		$this->assertStringNotContainsString( '<script>', $result );
+	}
+
+	/**
+	 * @covers PodsField_Text::pre_save
+	 */
+	public function test_pre_save_allow_html_off_strips_all_tags() {
+		$options = [
+			'text_allow_html' => 0,
+		];
+
+		$result = $this->field->pre_save( '<strong>ok</strong>', null, null, $options );
+
+		$this->assertEquals( 'ok', $result );
+	}
+
+	/**
+	 * @covers PodsField_Text::pre_save
+	 */
+	public function test_pre_save_sanitize_html_off_keeps_disallowed_attributes_when_html_allowed() {
+		$options = [
+			'text_allow_html'        => 1,
+			'text_allowed_html_tags' => 'a',
+			'text_sanitize_html'     => 0,
+		];
+
+		$result = $this->field->pre_save( '<a href="https://example.com" onclick="alert(1)">x</a>', null, null, $options );
+
+		$this->assertStringContainsString( 'onclick=', $result );
+	}
+
+	/**
+	 * @covers PodsField_Text::pre_save
+	 */
+	public function test_pre_save_sanitize_html_on_removes_disallowed_attributes_when_html_allowed() {
+		$options = [
+			'text_allow_html'        => 1,
+			'text_allowed_html_tags' => 'a',
+			'text_sanitize_html'     => 1,
+		];
+
+		$result = $this->field->pre_save( '<a href="https://example.com" onclick="alert(1)">x</a>', null, null, $options );
+
+		$this->assertStringNotContainsString( 'onclick=', $result );
+		$this->assertStringContainsString( 'href=', $result );
+	}
+
+	/**
+	 * @covers PodsField_Text::pre_save
+	 */
+	public function test_pre_save_allow_shortcode_on_keeps_shortcode_markup() {
+		$options = [
+			'text_allow_shortcode' => 1,
+		];
+
+		$result = $this->field->pre_save( 'before [fooshortcode] after', null, null, $options );
+
+		$this->assertStringContainsString( '[fooshortcode]', $result );
+	}
+
+	/**
+	 * @covers PodsField_Text::pre_save
+	 */
+	public function test_pre_save_trim_off_still_trims_when_html_not_allowed() {
+		$options = [
+			'text_trim'       => 0,
+			'text_allow_html' => 0,
+		];
+
+		/*
+		 * When HTML is not allowed, wp_strip_all_tags() always trims as a byproduct
+		 * even if text_trim is disabled.
+		 */
+		$result = $this->field->pre_save( '  hello  ', null, null, $options );
+
+		$this->assertEquals( 'hello', $result );
+	}
+
+	/**
+	 * @covers PodsField_Text::pre_save
+	 */
+	public function test_pre_save_trim_off_preserves_edge_whitespace_when_html_allowed() {
+		$options = [
+			'text_trim'       => 0,
+			'text_allow_html' => 1,
+		];
+
+		$result = $this->field->pre_save( '  hello  ', null, null, $options );
+
+		$this->assertEquals( '  hello  ', $result );
+	}
+
+	/**
+	 * @covers PodsField_Text::pre_save
+	 */
+	public function test_pre_save_max_length_truncates() {
+		$options = [
+			'text_max_length' => 5,
+		];
+
+		$result = $this->field->pre_save( 'abcdefghij', null, null, $options );
+
+		$this->assertEquals( 'abcde', $result );
+	}
+
+	/**
+	 * @covers PodsField_Text::display
+	 */
+	public function test_display_allow_shortcode_on_runs_shortcodes() {
+		add_shortcode( 'fooshortcode', static function () {
+			return 'SHORTCODE';
+		} );
+
+		$options = [
+			'text_allow_shortcode' => 1,
+		];
+
+		$result = $this->field->display( 'hello [fooshortcode]', null, $options );
+
+		$this->assertEquals( 'hello SHORTCODE', $result );
+	}
+
+	/**
+	 * @covers PodsField_Text::display
+	 */
+	public function test_display_allow_shortcode_off_strips_shortcodes() {
+		add_shortcode( 'fooshortcode', static function () {
+			return 'SHORTCODE';
+		} );
+
+		$options = [
+			'text_allow_shortcode' => 0,
+		];
+
+		$result = $this->field->display( 'hello [fooshortcode]', null, $options );
+
+		$this->assertEquals( 'hello', $result );
+		$this->assertStringNotContainsString( 'SHORTCODE', $result );
+	}
+
+	/**
+	 * @covers PodsField_Text::display
+	 */
+	public function test_display_and_pre_save_match_for_default_options() {
+		$input = '  <em>value</em>  ';
+
+		$this->assertEquals(
+			$this->field->pre_save( $input, null, null, [] ),
+			$this->field->display( $input, null, [] )
+		);
 	}
 }

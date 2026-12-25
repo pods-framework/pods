@@ -30,6 +30,8 @@ class DataTest extends Pods_UnitTestCase {
 			$_GET['test_allowed'],
 			$_GET['test_allowed_single'],
 			$_GET['test_bool'],
+			$_GET['test_sql_tag'],
+			$_GET['test_sql_tag_two'],
 			$_POST['test_post'],
 			$_REQUEST['test_request'],
 			$_COOKIE['test_cookie'],
@@ -252,8 +254,8 @@ class DataTest extends Pods_UnitTestCase {
 		 */
 		$value = array(
 			'foobar',
-			'one' => 1,
-			'two' => '2',
+			'one'      => 1,
+			'two'      => '2',
 			'decimals' => array(
 				'no_key',
 				'second_no_key',
@@ -353,7 +355,7 @@ class DataTest extends Pods_UnitTestCase {
 	 * @covers ::pods_v
 	 */
 	public function test_pods_v_object() {
-		$object = new stdClass();
+		$object       = new stdClass();
 		$object->key1 = 'value1';
 		$object->key2 = 'value2';
 
@@ -375,8 +377,8 @@ class DataTest extends Pods_UnitTestCase {
 	 */
 	public function test_pods_v_strict() {
 		$_GET['empty_string'] = '';
-		$_GET['zero'] = 0;
-		$_GET['false'] = false;
+		$_GET['zero']         = 0;
+		$_GET['false']        = false;
 
 		$this->assertEquals( '', pods_v( 'empty_string', 'get', 'default' ) );
 		$this->assertEquals( 'default', pods_v( 'empty_string', 'get', 'default', true ) );
@@ -393,7 +395,7 @@ class DataTest extends Pods_UnitTestCase {
 	 */
 	public function test_pods_v_casting() {
 		$_GET['test_cast'] = '123';
-		$result = pods_v( 'test_cast', 'get', 456, false, [ 'casting' => true ] );
+		$result            = pods_v( 'test_cast', 'get', 456, false, [ 'casting' => true ] );
 		$this->assertIsInt( $result );
 	}
 
@@ -407,15 +409,20 @@ class DataTest extends Pods_UnitTestCase {
 		$this->assertEquals( 'valid', $result );
 
 		$_GET['test_allowed'] = 'invalid';
-		$result = pods_v( 'test_allowed', 'get', 'default', false, [ 'allowed' => [ 'valid', 'also_valid' ] ] );
+		$result               = pods_v( 'test_allowed', 'get', 'default', false, [
+			'allowed' => [
+				'valid',
+				'also_valid',
+			],
+		] );
 		$this->assertEquals( 'default', $result );
 
 		$_GET['test_allowed_single'] = 'exact_match';
-		$result = pods_v( 'test_allowed_single', 'get', 'default', false, [ 'allowed' => 'exact_match' ] );
+		$result                      = pods_v( 'test_allowed_single', 'get', 'default', false, [ 'allowed' => 'exact_match' ] );
 		$this->assertEquals( 'exact_match', $result );
 
 		$_GET['test_allowed_single'] = 'no_match';
-		$result = pods_v( 'test_allowed_single', 'get', 'default', false, [ 'allowed' => 'exact_match' ] );
+		$result                      = pods_v( 'test_allowed_single', 'get', 'default', false, [ 'allowed' => 'exact_match' ] );
 		$this->assertEquals( 'default', $result );
 	}
 
@@ -651,7 +658,7 @@ class DataTest extends Pods_UnitTestCase {
 		// Test with empty var should use current post
 		global $post;
 		$old_post = $post;
-		$post = get_post( $post_id );
+		$post     = get_post( $post_id );
 
 		$result = pods_v( '', 'post_id' );
 		$this->assertEquals( $post_id, $result );
@@ -667,7 +674,7 @@ class DataTest extends Pods_UnitTestCase {
 			'user_login' => 'testuser',
 			'user_email' => 'testuser@example.com',
 			'first_name' => 'Test',
-			'last_name' => 'User',
+			'last_name'  => 'User',
 		] );
 
 		wp_set_current_user( $user_id );
@@ -720,6 +727,21 @@ class DataTest extends Pods_UnitTestCase {
 		// With magic-tag source, server type should be disallowed
 		$result = pods_v( 'TEST_SERVER_VAR', 'server', 'default', false, [ 'source' => 'magic-tag' ] );
 		$this->assertEquals( 'default', $result );
+
+		update_option( 'pods_test_magic_tag_option', 'option-value' );
+		update_site_option( 'pods_test_magic_tag_site_option', 'site-option-value' );
+
+		$this->assertEquals( 'option-value', pods_v( 'pods_test_magic_tag_option', 'option' ) );
+		$this->assertEquals(
+			'default',
+			pods_v( 'pods_test_magic_tag_option', 'option', 'default', false, [ 'source' => 'magic-tag' ] )
+		);
+
+		$this->assertEquals( 'site-option-value', pods_v( 'pods_test_magic_tag_site_option', 'site-option' ) );
+		$this->assertEquals(
+			'default',
+			pods_v( 'pods_test_magic_tag_site_option', 'site-option', 'default', false, [ 'source' => 'magic-tag' ] )
+		);
 	}
 
 	/**
@@ -758,11 +780,11 @@ class DataTest extends Pods_UnitTestCase {
 	public function test_pods_v_bool_return_type() {
 		// Ensure return type is always boolean
 		$_GET['test_bool'] = '1';
-		$result = pods_v_bool( 'test_bool' );
+		$result            = pods_v_bool( 'test_bool' );
 		$this->assertIsBool( $result );
 
 		$_GET['test_bool'] = '0';
-		$result = pods_v_bool( 'test_bool' );
+		$result            = pods_v_bool( 'test_bool' );
 		$this->assertIsBool( $result );
 
 		// Test with non-existent value
@@ -795,7 +817,7 @@ class DataTest extends Pods_UnitTestCase {
 		// Other integers are not truthy
 		$this->assertFalse( pods_is_truthy( 0 ) );
 		$this->assertFalse( pods_is_truthy( 2 ) );
-		$this->assertFalse( pods_is_truthy( -1 ) );
+		$this->assertFalse( pods_is_truthy( - 1 ) );
 		$this->assertFalse( pods_is_truthy( 100 ) );
 	}
 
@@ -810,7 +832,7 @@ class DataTest extends Pods_UnitTestCase {
 		$this->assertFalse( pods_is_truthy( 0.0 ) );
 		$this->assertFalse( pods_is_truthy( 1.5 ) );
 		$this->assertFalse( pods_is_truthy( 2.0 ) );
-		$this->assertFalse( pods_is_truthy( -1.0 ) );
+		$this->assertFalse( pods_is_truthy( - 1.0 ) );
 	}
 
 	/**
@@ -908,7 +930,7 @@ class DataTest extends Pods_UnitTestCase {
 		// Other integers are not falsey
 		$this->assertFalse( pods_is_falsey( 1 ) );
 		$this->assertFalse( pods_is_falsey( 2 ) );
-		$this->assertFalse( pods_is_falsey( -1 ) );
+		$this->assertFalse( pods_is_falsey( - 1 ) );
 		$this->assertFalse( pods_is_falsey( 100 ) );
 	}
 
@@ -923,7 +945,7 @@ class DataTest extends Pods_UnitTestCase {
 		$this->assertFalse( pods_is_falsey( 1.0 ) );
 		$this->assertFalse( pods_is_falsey( 1.5 ) );
 		$this->assertFalse( pods_is_falsey( 2.0 ) );
-		$this->assertFalse( pods_is_falsey( -1.0 ) );
+		$this->assertFalse( pods_is_falsey( - 1.0 ) );
 	}
 
 	/**
@@ -1194,7 +1216,10 @@ class DataTest extends Pods_UnitTestCase {
 		$this->expectException( Exception::class );
 		$this->expectExceptionMessage( 'I have results but I should not' );
 
-		$result = pods_query_prepare( $sql, [ 1234, 'Not this title' ], 'Database Error', 'I have results but I should not' );
+		$result = pods_query_prepare( $sql, [
+			1234,
+			'Not this title',
+		], 'Database Error', 'I have results but I should not' );
 
 		$this->assertFalse( $result );
 	}
@@ -1212,7 +1237,10 @@ class DataTest extends Pods_UnitTestCase {
 		$this->expectException( Exception::class );
 		$this->expectExceptionMessage( 'I have no results but I should' );
 
-		$result = pods_query_prepare( $sql, [ 1234, 'Not this title' ], 'Database Error', null, 'I have no results but I should' );
+		$result = pods_query_prepare( $sql, [
+			1234,
+			'Not this title',
+		], 'Database Error', null, 'I have no results but I should' );
 
 		$this->assertFalse( $result );
 	}
@@ -1227,6 +1255,48 @@ class DataTest extends Pods_UnitTestCase {
 
 	public function test_pods_create_slug() {
 		$this->markTestSkipped( 'not yet implemented' );
+	}
+
+	/**
+	 * @covers ::pods_is_valid_item_id
+	 */
+	public function test_pods_is_valid_item_id_allows_numeric_and_slug_values() {
+		$this->assertTrue( pods_is_valid_item_id( 123 ) );
+		$this->assertTrue( pods_is_valid_item_id( '123' ) );
+		$this->assertTrue( pods_is_valid_item_id( 'my-slug' ) );
+		$this->assertTrue( pods_is_valid_item_id( 'item-1' ) );
+	}
+
+	/**
+	 * @covers ::pods_is_valid_item_id
+	 */
+	public function test_pods_is_valid_item_id_empty_requires_allow_empty_flag() {
+		$this->assertFalse( pods_is_valid_item_id( null ) );
+		$this->assertFalse( pods_is_valid_item_id( '' ) );
+		$this->assertFalse( pods_is_valid_item_id( 0 ) );
+		$this->assertFalse( pods_is_valid_item_id( '0' ) );
+
+		$this->assertTrue( pods_is_valid_item_id( null, true ) );
+		$this->assertTrue( pods_is_valid_item_id( '', true ) );
+		$this->assertTrue( pods_is_valid_item_id( 0, true ) );
+		$this->assertTrue( pods_is_valid_item_id( '0', true ) );
+	}
+
+	/**
+	 * @covers ::pods_is_valid_item_id
+	 */
+	public function test_pods_is_valid_item_id_rejects_non_scalar_and_unsafe_strings() {
+		$this->assertFalse( pods_is_valid_item_id( [ 'where' => '1=1' ] ) );
+		$this->assertFalse( pods_is_valid_item_id( (object) [ 'sql' => 'SELECT 1' ] ) );
+		$this->assertFalse( pods_is_valid_item_id( true ) );
+		$this->assertFalse( pods_is_valid_item_id( 1.5 ) );
+		$this->assertFalse( pods_is_valid_item_id( -1 ) );
+		$this->assertFalse( pods_is_valid_item_id( 'a b' ) );
+		$this->assertFalse( pods_is_valid_item_id( '1;DROP' ) );
+		$this->assertFalse( pods_is_valid_item_id( 'SLEEP(5)' ) );
+		$this->assertFalse( pods_is_valid_item_id( 'My-Slug' ) );
+		$this->assertFalse( pods_is_valid_item_id( 'my_item' ) );
+		$this->assertFalse( pods_is_valid_item_id( '`x`' ) );
 	}
 
 	public function test_pods_unique_slug() {
@@ -1244,7 +1314,7 @@ class DataTest extends Pods_UnitTestCase {
 		$this->assertEquals( 'Test_field_name', pods_clean_name( ' Test field! name ', false ) );
 		$this->assertEquals( 'Test_field_name', pods_clean_name( ' Test field!  name ', false ) );
 		$this->assertEquals( 'Test_field__name', pods_clean_name( ' Test field! __name ', false ) );
-		$this->assertEquals( 'Test_field__name', pods_clean_name( ' Test_field!__name',  false ) );
+		$this->assertEquals( 'Test_field__name', pods_clean_name( ' Test_field!__name', false ) );
 
 		$this->assertEquals( 'test_field_name', pods_clean_name( ' _Test field! name_ ', true, true ) );
 		$this->assertEquals( 'test_field_name', pods_clean_name( ' _Test field!  name_ ', true, true ) );
@@ -1334,38 +1404,337 @@ class DataTest extends Pods_UnitTestCase {
 	}
 
 	/**
-	 * @covers ::pods_evaluate_tag_sql
+	 * @covers ::pods_evaluate_tags_sql
+	 * @dataProvider provider_pods_evaluate_tags_sql_with_numeric
+	 *
+	 * @param string $statement The statement to evaluate.
+	 * @param string $expected  The expected evaluated statement.
+	 * @param array  $get_vars  The $_GET variables to set.
 	 */
-	public function test_pods_evaluate_tag_sql() {
+	public function test_pods_evaluate_tag_sql_with_numeric( $statement, $expected, array $get_vars ) {
+		foreach ( $get_vars as $key => $value ) {
+			$_GET[ $key ] = $value;
+		}
 
-		$params = array(
-			'sanitize' => true,
-			'fallback' => '""',
-		);
+		$this->assertSame( $expected, pods_evaluate_tags_sql( $statement ) );
+	}
 
-		// EQUALS
+	public function provider_pods_evaluate_tags_sql_with_numeric() {
+		return [
+			// Unquoted, numeric string value stays a bare number.
+			'unquoted numeric string'                  => [
+				'value = {@get.test_sql_tag}',
+				'value = 5797',
+				[ 'test_sql_tag' => '5797' ],
+			],
+			// Unquoted, integer value stays a bare number.
+			'unquoted integer'                         => [
+				'value = {@get.test_sql_tag}',
+				'value = 5797',
+				[ 'test_sql_tag' => 5797 ],
+			],
+			// Unquoted, negative integer.
+			'unquoted negative integer'                => [
+				'value = {@get.test_sql_tag}',
+				'value = -12',
+				[ 'test_sql_tag' => '-12' ],
+			],
+			// Unquoted, zero is a valid number and not treated as empty.
+			'unquoted zero'                            => [
+				'value = {@get.test_sql_tag}',
+				'value = 0',
+				[ 'test_sql_tag' => '0' ],
+			],
+			// Unquoted, leading zeros must be preserved so they are quoted as a string.
+			'unquoted leading zeros'                   => [
+				'value = {@get.test_sql_tag}',
+				'value = \'007\'',
+				[ 'test_sql_tag' => '007' ],
+			],
+			// Unquoted, empty value becomes an empty string.
+			'unquoted empty'                           => [
+				'value = {@get.test_sql_tag}',
+				'value = \'\'',
+				[],
+			],
+			// Single quoted, numeric value gets only one set of quotes.
+			'single quoted numeric string'             => [
+				'value = \'{@get.test_sql_tag}\'',
+				'value = \'5797\'',
+				[ 'test_sql_tag' => '5797' ],
+			],
+			// Single quoted, integer value gets only one set of quotes.
+			'single quoted integer'                    => [
+				'value = \'{@get.test_sql_tag}\'',
+				'value = \'5797\'',
+				[ 'test_sql_tag' => 5797 ],
+			],
+			// Single quoted, empty value becomes an empty string without extra quotes.
+			'single quoted empty'                      => [
+				'value = \'{@get.test_sql_tag}\'',
+				'value = \'\'',
+				[],
+			],
+			// Double quoted, numeric value is converted to a single quoted string, no double quotes.
+			'double quoted numeric string'             => [
+				'value = "{@get.test_sql_tag}"',
+				'value = \'5797\'',
+				[ 'test_sql_tag' => '5797' ],
+			],
+			// Double quoted, empty value becomes an empty string.
+			'double quoted empty'                      => [
+				'value = "{@get.test_sql_tag}"',
+				'value = \'\'',
+				[],
+			],
+			// IN list with unquoted numeric tags.
+			'IN list unquoted'                         => [
+				'value IN ( {@get.test_sql_tag}, {@get.test_sql_tag_two} )',
+				'value IN ( 1, 2 )',
+				[ 'test_sql_tag' => '1', 'test_sql_tag_two' => 2 ],
+			],
+			// Multiple different tags, one empty.
+			'multiple tags with one empty'             => [
+				'a = {@get.test_sql_tag} AND b = {@get.test_sql_tag_two}',
+				'a = 1 AND b = \'\'',
+				[ 'test_sql_tag' => '1' ],
+			],
+			// Multiple different tags with mixed quoting.
+			'multiple tags mixed quoting'              => [
+				'a = {@get.test_sql_tag} AND b = \'{@get.test_sql_tag_two}\' AND c = "{@get.test_sql_tag}"',
+				'a = 1 AND b = \'2\' AND c = \'1\'',
+				[ 'test_sql_tag' => '1', 'test_sql_tag_two' => '2' ],
+			],
+			// Same tag used multiple times.
+			'same tag repeated'                        => [
+				'a = {@get.test_sql_tag} OR b = {@get.test_sql_tag} OR c = \'{@get.test_sql_tag}\'',
+				'a = 5797 OR b = 5797 OR c = \'5797\'',
+				[ 'test_sql_tag' => '5797' ],
+			],
+			// Same tag used multiple times and empty.
+			'same tag repeated empty'                  => [
+				'a = {@get.test_sql_tag} OR b = \'{@get.test_sql_tag}\' OR c = "{@get.test_sql_tag}"',
+				'a = \'\' OR b = \'\' OR c = \'\'',
+				[],
+			],
+			// LIKE with trailing wildcard.
+			'LIKE trailing wildcard'                   => [
+				'value LIKE \'{@get.test_sql_tag}%\'',
+				'value LIKE \'5797%\'',
+				[ 'test_sql_tag' => '5797' ],
+			],
+			// LIKE with trailing wildcard and empty value.
+			'LIKE trailing wildcard empty'             => [
+				'value LIKE \'{@get.test_sql_tag}%\'',
+				'value LIKE \'%\'',
+				[],
+			],
+			// LIKE with wildcards on both sides.
+			'LIKE both wildcards'                      => [
+				'value LIKE \'%{@get.test_sql_tag}%\'',
+				'value LIKE \'%5797%\'',
+				[ 'test_sql_tag' => 5797 ],
+			],
+			// Literal percent sign in the statement without any tags is untouched.
+			'literal percent without tags'             => [
+				'value LIKE \'%abc%\'',
+				'value LIKE \'%abc%\'',
+				[],
+			],
+			// Statement without any tags is returned as is.
+			'no tags'                                  => [
+				'value = 5',
+				'value = 5',
+				[],
+			],
+		];
+	}
 
-		$sql     = "value = {@get.test_sql_tag}";
-		$compare = 'value = ""';
+	/**
+	 * @covers ::pods_evaluate_tags_sql
+	 * @dataProvider provider_pods_evaluate_tags_sql_with_strings
+	 *
+	 * @param string $statement The statement to evaluate.
+	 * @param string $expected  The expected evaluated statement.
+	 * @param array  $get_vars  The $_GET variables to set.
+	 */
+	public function test_pods_evaluate_tag_sql_with_strings( $statement, $expected, array $get_vars ) {
+		foreach ( $get_vars as $key => $value ) {
+			$_GET[ $key ] = $value;
+		}
 
-		$this->assertEquals( pods_evaluate_tags_sql( $sql, $params ), $compare );
+		$this->assertSame( $expected, pods_evaluate_tags_sql( $statement ) );
+	}
 
-		$_GET['test_sql_tag'] = '5797';
-		$compare              = 'value = 5797';
-
-		$this->assertEquals( pods_evaluate_tags_sql( $sql, $params ), $compare );
-
-		// LIKE
-
-		$sql     = "value LIKE '{@get.test_sql_tag_like}%'";
-		$compare = "value LIKE '%'";
-
-		$this->assertEquals( pods_evaluate_tags_sql( $sql, $params ), $compare );
-
-		$_GET['test_sql_tag_like'] = '5797';
-		$compare                   = "value LIKE '5797%'";
-
-		$this->assertEquals( pods_evaluate_tags_sql( $sql, $params ), $compare );
+	public function provider_pods_evaluate_tags_sql_with_strings() {
+		return [
+			// Unquoted string gets quoted.
+			'unquoted string'                          => [
+				'value = {@get.test_sql_tag}',
+				'value = \'somevalue\'',
+				[ 'test_sql_tag' => 'somevalue' ],
+			],
+			// Unquoted alphanumeric string starting with digits is still a string.
+			'unquoted alphanumeric'                    => [
+				'value = {@get.test_sql_tag}',
+				'value = \'5797a\'',
+				[ 'test_sql_tag' => '5797a' ],
+			],
+			// Single quoted string does not get double quoted.
+			'single quoted string'                     => [
+				'value = \'{@get.test_sql_tag}\'',
+				'value = \'somevalue\'',
+				[ 'test_sql_tag' => 'somevalue' ],
+			],
+			// Double quoted string is normalized to one set of single quotes.
+			'double quoted string'                     => [
+				'value = "{@get.test_sql_tag}"',
+				'value = \'somevalue\'',
+				[ 'test_sql_tag' => 'somevalue' ],
+			],
+			// Empty value in every quoting style.
+			'unquoted empty string'                    => [
+				'value = {@get.test_sql_tag}',
+				'value = \'\'',
+				[ 'test_sql_tag' => '' ],
+			],
+			'single quoted empty string'               => [
+				'value = \'{@get.test_sql_tag}\'',
+				'value = \'\'',
+				[ 'test_sql_tag' => '' ],
+			],
+			'double quoted empty string'               => [
+				'value = "{@get.test_sql_tag}"',
+				'value = \'\'',
+				[ 'test_sql_tag' => '' ],
+			],
+			// Value containing a single quote is escaped, not able to break out of the string.
+			'value with single quote'                  => [
+				'value = \'{@get.test_sql_tag}\'',
+				'value = \'it\\\'s\'',
+				[ 'test_sql_tag' => 'it\'s' ],
+			],
+			// Value containing a double quote is escaped by wpdb inside the single quoted string.
+			'value with double quote'                  => [
+				'value = "{@get.test_sql_tag}"',
+				'value = \'say \\"hi\\"\'',
+				[ 'test_sql_tag' => 'say "hi"' ],
+			],
+			// SQL injection attempt stays inside the string.
+			'injection attempt unquoted'               => [
+				'value = {@get.test_sql_tag}',
+				'value = \'\\\' OR 1=1 -- \'',
+				[ 'test_sql_tag' => '\' OR 1=1 -- ' ],
+			],
+			// Time-based injection attempt stays inside the string.
+			'injection attempt sleep payload'          => [
+				't.id = {@get.test_sql_tag}',
+				't.id = \'0 OR IF((SELECT 1),SLEEP(1),0)\'',
+				[ 'test_sql_tag' => '0 OR IF((SELECT 1),SLEEP(1),0)' ],
+			],
+			// Value containing a percent sign is kept literal.
+			'value with percent'                       => [
+				'value = {@get.test_sql_tag}',
+				'value = \'100%\'',
+				[ 'test_sql_tag' => '100%' ],
+			],
+			// Value containing a placeholder-like string is kept literal.
+			'value with placeholder-like text'         => [
+				'value = {@get.test_sql_tag}',
+				'value = \'%s %d\'',
+				[ 'test_sql_tag' => '%s %d' ],
+			],
+			// Value with spaces.
+			'value with spaces'                        => [
+				'value = \'{@get.test_sql_tag}\'',
+				'value = \'some value here\'',
+				[ 'test_sql_tag' => 'some value here' ],
+			],
+			// Multiple different tags with mixed quoting.
+			'multiple tags mixed quoting'              => [
+				'a = {@get.test_sql_tag} AND b = \'{@get.test_sql_tag_two}\' AND c = "{@get.test_sql_tag_two}"',
+				'a = \'one\' AND b = \'two\' AND c = \'two\'',
+				[ 'test_sql_tag' => 'one', 'test_sql_tag_two' => 'two' ],
+			],
+			// Multiple tags, one empty and one not.
+			'multiple tags one empty'                  => [
+				'a = \'{@get.test_sql_tag}\' AND b = \'{@get.test_sql_tag_two}\'',
+				'a = \'one\' AND b = \'\'',
+				[ 'test_sql_tag' => 'one' ],
+			],
+			// Multiple tags all empty.
+			'multiple tags all empty'                  => [
+				'a = {@get.test_sql_tag} AND b = \'{@get.test_sql_tag_two}\'',
+				'a = \'\' AND b = \'\'',
+				[],
+			],
+			// Same tag used multiple times with all quoting styles.
+			'same tag repeated'                        => [
+				'a = {@get.test_sql_tag} OR b = \'{@get.test_sql_tag}\' OR c = "{@get.test_sql_tag}"',
+				'a = \'one\' OR b = \'one\' OR c = \'one\'',
+				[ 'test_sql_tag' => 'one' ],
+			],
+			// Tags in different order than the order of first use.
+			'tags out of order'                        => [
+				'a = {@get.test_sql_tag_two} AND b = {@get.test_sql_tag} AND c = {@get.test_sql_tag_two}',
+				'a = \'two\' AND b = \'one\' AND c = \'two\'',
+				[ 'test_sql_tag' => 'one', 'test_sql_tag_two' => 'two' ],
+			],
+			// IN list with quoted string tags.
+			'IN list quoted'                           => [
+				'value IN ( \'{@get.test_sql_tag}\', \'{@get.test_sql_tag_two}\' )',
+				'value IN ( \'one\', \'two\' )',
+				[ 'test_sql_tag' => 'one', 'test_sql_tag_two' => 'two' ],
+			],
+			// LIKE with trailing wildcard.
+			'LIKE trailing wildcard'                   => [
+				'value LIKE \'{@get.test_sql_tag}%\'',
+				'value LIKE \'somevalue%\'',
+				[ 'test_sql_tag' => 'somevalue' ],
+			],
+			// LIKE with leading wildcard.
+			'LIKE leading wildcard'                    => [
+				'value LIKE \'%{@get.test_sql_tag}\'',
+				'value LIKE \'%somevalue\'',
+				[ 'test_sql_tag' => 'somevalue' ],
+			],
+			// LIKE with both wildcards, double quoted.
+			'LIKE both wildcards double quoted'        => [
+				'value LIKE "%{@get.test_sql_tag}%"',
+				'value LIKE \'%somevalue%\'',
+				[ 'test_sql_tag' => 'somevalue' ],
+			],
+			// LIKE with empty value.
+			'LIKE both wildcards empty'                => [
+				'value LIKE \'%{@get.test_sql_tag}%\'',
+				'value LIKE \'%%\'',
+				[],
+			],
+			// LIKE with the same tag used twice.
+			'LIKE same tag repeated'                   => [
+				'a LIKE \'{@get.test_sql_tag}%\' OR b LIKE \'%{@get.test_sql_tag}%\'',
+				'a LIKE \'one%\' OR b LIKE \'%one%\'',
+				[ 'test_sql_tag' => 'one' ],
+			],
+			// Multiple tags inside a single quoted string.
+			'multiple tags in one string'              => [
+				'value = \'{@get.test_sql_tag}-{@get.test_sql_tag_two}\'',
+				'value = \'one-two\'',
+				[ 'test_sql_tag' => 'one', 'test_sql_tag_two' => 'two' ],
+			],
+			// Escaped quote in a literal that has no tags is left alone.
+			'literal with escaped quote and tag after' => [
+				'a = \'it\'\'s\' AND b = {@get.test_sql_tag}',
+				'a = \'it\'\'s\' AND b = \'one\'',
+				[ 'test_sql_tag' => 'one' ],
+			],
+			// Multiline statement.
+			'multiline statement'                      => [
+				"a = {@get.test_sql_tag}\nAND b = '{@get.test_sql_tag_two}'",
+				"a = 'one'\nAND b = 'two'",
+				[ 'test_sql_tag' => 'one', 'test_sql_tag_two' => 'two' ],
+			],
+		];
 	}
 
 	public function test_pods_evaluate_tag_sanitized() {

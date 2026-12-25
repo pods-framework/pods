@@ -55,7 +55,14 @@ function frontier_get_shortcodes() {
  */
 function frontier_do_shortcode( $content ) {
 	// Run only Pods template shortcodes (each, once, before, after, if, and else).
-	return pods_do_shortcode( $content, frontier_get_shortcodes() );
+	$was_doing_template = pods_doing_template();
+	pods_doing_template( true );
+
+	$out = pods_do_shortcode( $content, frontier_get_shortcodes() );
+
+	pods_doing_template( $was_doing_template );
+
+	return $out;
 }
 
 /**
@@ -104,6 +111,10 @@ function frontier_decode_template( $code, $atts ) {
  * @since 2.4.0
  */
 function frontier_if_block( $attributes, $code ) {
+	if ( ! pods_doing_template() ) {
+		return '';
+	}
+
 	$attributes = array_merge( [
 		'pod'     => null,
 		'id'      => null,
@@ -165,13 +176,13 @@ function frontier_if_block( $attributes, $code ) {
 		if ( ! $has_value_compare_attribute ) {
 			$template = $code[0];
 
-			// Maybe run any shortcode.
+			// Field exists and is not empty, use [IF] content
+			$template = $pod->do_magic_tags( $template );
+
+			// Maybe run other shortcodes after magic tags are evaluated.
 			if ( defined( 'PODS_TEMPLATES_ALLOW_OTHER_SHORTCODES' ) && PODS_TEMPLATES_ALLOW_OTHER_SHORTCODES ) {
 				$template = frontier_do_other_shortcodes( $template );
 			}
-
-			// Field exists and is not empty, use [IF] content
-			$template = $pod->do_magic_tags( $template );
 
 			return frontier_do_shortcode( $template );
 		}
@@ -289,13 +300,13 @@ function frontier_if_block( $attributes, $code ) {
 		if ( $pass ) {
 			$template = $code[0];
 
-			// Maybe run any shortcode.
+			// IF statement true, use [IF] content as template.
+			$template = $pod->do_magic_tags( $template );
+
+			// Maybe run other shortcodes after magic tags are evaluated.
 			if ( defined( 'PODS_TEMPLATES_ALLOW_OTHER_SHORTCODES' ) && PODS_TEMPLATES_ALLOW_OTHER_SHORTCODES ) {
 				$template = frontier_do_other_shortcodes( $template );
 			}
-
-			// IF statement true, use [IF] content as template.
-			$template = $pod->do_magic_tags( $template );
 
 			return frontier_do_shortcode( $template );
 		}
@@ -303,13 +314,13 @@ function frontier_if_block( $attributes, $code ) {
 		if ( isset( $code[1] ) ) {
 			$template = $code[1];
 
-			// Maybe run any shortcode.
+			// There is an [ELSE] tag
+			$template = $pod->do_magic_tags( $template );
+
+			// Maybe run other shortcodes after magic tags are evaluated.
 			if ( defined( 'PODS_TEMPLATES_ALLOW_OTHER_SHORTCODES' ) && PODS_TEMPLATES_ALLOW_OTHER_SHORTCODES ) {
 				$template = frontier_do_other_shortcodes( $template );
 			}
-
-			// There is an [ELSE] tag
-			$template = $pod->do_magic_tags( $template );
 
 			return frontier_do_shortcode( $template );
 		}
@@ -321,13 +332,13 @@ function frontier_if_block( $attributes, $code ) {
 	if ( isset( $code[1] ) ) {
 		$template = $code[1];
 
-		// Maybe run any shortcode.
+		// No value or field is empty and there is an [ELSE] tag. Use [ELSE].
+		$template = $pod->do_magic_tags( $template );
+
+		// Maybe run other shortcodes after magic tags are evaluated.
 		if ( defined( 'PODS_TEMPLATES_ALLOW_OTHER_SHORTCODES' ) && PODS_TEMPLATES_ALLOW_OTHER_SHORTCODES ) {
 			$template = frontier_do_other_shortcodes( $template );
 		}
-
-		// No value or field is empty and there is an [ELSE] tag. Use [ELSE].
-		$template = $pod->do_magic_tags( $template );
 
 		return frontier_do_shortcode( $template );
 	}
@@ -347,6 +358,9 @@ function frontier_if_block( $attributes, $code ) {
  * @since 2.4.0
  */
 function frontier_template_blocks( $atts, $code, $slug ) {
+	if ( ! pods_doing_template() ) {
+		return '';
+	}
 
 	global $pods_template_post_blocks;
 	if ( ! isset( $pods_template_post_blocks ) ) {
@@ -357,21 +371,33 @@ function frontier_template_blocks( $atts, $code, $slug ) {
 	}
 	if ( $slug === 'pod_before_template' ) {
 		if ( ! isset( $pods_template_post_blocks['before'][ $atts['pod'] ] ) ) {
+			// Keep template context so nested [if]/[else] handlers can render.
+			$was_doing_template = pods_doing_template();
+			pods_doing_template( true );
+
 			$pods_template_post_blocks['before'][ $atts['pod'] ] = pods_do_shortcode(
 				frontier_decode_template( $code, $atts ), [
 					'if',
 					'else',
 				]
 			);
+
+			pods_doing_template( $was_doing_template );
 		}
 	} elseif ( $slug === 'pod_after_template' ) {
 		if ( ! isset( $pods_template_post_blocks['after'][ $atts['pod'] ] ) ) {
+			// Keep template context so nested [if]/[else] handlers can render.
+			$was_doing_template = pods_doing_template();
+			pods_doing_template( true );
+
 			$pods_template_post_blocks['after'][ $atts['pod'] ] = pods_do_shortcode(
 				frontier_decode_template( $code, $atts ), [
 					'if',
 					'else',
 				]
 			);
+
+			pods_doing_template( $was_doing_template );
 		}
 	}
 
@@ -388,6 +414,9 @@ function frontier_template_blocks( $atts, $code, $slug ) {
  * @since 2.4.0
  */
 function frontier_template_once_blocks( $atts, $code ) {
+	if ( ! pods_doing_template() ) {
+		return '';
+	}
 
 	global $frontier_once_hashes;
 
@@ -401,7 +430,15 @@ function frontier_template_once_blocks( $atts, $code ) {
 	}
 	$frontier_once_hashes[] = $blockhash;
 
-	return pods_do_shortcode( frontier_decode_template( $code, $atts ), frontier_get_shortcodes() );
+	// Keep template context so nested frontier shortcodes can render.
+	$was_doing_template = pods_doing_template();
+	pods_doing_template( true );
+
+	$out = pods_do_shortcode( frontier_decode_template( $code, $atts ), frontier_get_shortcodes() );
+
+	pods_doing_template( $was_doing_template );
+
+	return $out;
 }
 
 /**
@@ -414,6 +451,10 @@ function frontier_template_once_blocks( $atts, $code ) {
  * @since 2.4.0
  */
 function frontier_do_subtemplate( $atts, $content ) {
+	if ( ! pods_doing_template() ) {
+		return '';
+	}
+
 	$out        = '';
 	$field_name = $atts['field'];
 
@@ -603,27 +644,19 @@ function frontier_do_subtemplate( $atts, $content ) {
  * @param Pod     $pod
  * @param string  $template
  * @param array   $data
- * @param boolean $skip_unknown If true then values not in $data will not be touched
+ * @param bool $skip_unknown If true then values not in $data will not be touched
  *
  * @return string
  * @since 2.7.0
  */
 function frontier_pseudo_magic_tags( $template, $data, $pod = null, $skip_unknown = false ) {
-	return preg_replace_callback(
-		'/({@(.*?)})/m',
-		function ( $tag ) use ( $pod, $data, $skip_unknown ) {
+	return pods_magic_tags_replace_callback(
+		$template,
+		function ( $tag_inner, $default_helper ) use ( $pod, $data, $skip_unknown ) {
 			// This is essentially Pods->process_magic_tags() but with the Pods specific code ripped out
-			if ( is_array( $tag ) ) {
-				if ( ! isset( $tag[2] ) && strlen( trim( $tag[2] ) ) < 1 ) {
-					return '';
-				}
-
-				$original_tag = $tag[0];
-				$tag          = $tag[2];
-			}
-
-			$tag = trim( $tag, ' {@}' );
-			$tag = explode( ',', $tag );
+			$original_tag = '{@' . $tag_inner . '}';
+			$tag          = trim( $tag_inner, ' {@}' );
+			$tag          = explode( ',', $tag );
 
 			if ( empty( $tag ) || ! isset( $tag[0] ) || strlen( trim( $tag[0] ) ) < 1 ) {
 				return '';
@@ -641,12 +674,33 @@ function frontier_pseudo_magic_tags( $template, $data, $pod = null, $skip_unknow
 
 			if ( isset( $data[ $field_name ] ) ) {
 				$value = $data[ $field_name ];
-				if ( isset( $tag[1] ) && ! empty( $tag[1] ) ) {
+
+				if ( ! empty( $tag[1] ) ) {
 					$helper_name = $tag[1];
 
 					if ( isset( $pod ) ) {
 						$value = $pod->helper( $helper_name, $value, $field_name );
 					}
+
+					// Apply attribute context escape after non-escaping helpers (e.g. trim).
+					if (
+						$default_helper
+						&& $helper_name !== $default_helper
+						&& ! pods_magic_tag_is_escaping_helper( $helper_name )
+					) {
+						if ( isset( $pod ) ) {
+							$value = $pod->helper( $default_helper, $value, $field_name );
+						} elseif ( 'esc_attr' === $default_helper ) {
+							$value = esc_attr( (string) $value );
+						}
+					}
+				} elseif ( $default_helper && isset( $pod ) ) {
+					// Auto-apply context helper (e.g. esc_attr inside quoted HTML attributes).
+					$helper_name = $default_helper;
+					$value       = $pod->helper( $helper_name, $value, $field_name );
+				} elseif ( $default_helper && 'esc_attr' === $default_helper ) {
+					$value = esc_attr( (string) $value );
+					$helper_name = $default_helper;
 				}
 			} else {
 				if ( $skip_unknown ) {
@@ -655,11 +709,11 @@ function frontier_pseudo_magic_tags( $template, $data, $pod = null, $skip_unknow
 				$value = '';
 			}
 
-			if ( isset( $tag[2] ) && ! empty( $tag[2] ) ) {
+			if ( ! empty( $tag[2] ) ) {
 				$before = $tag[2];
 			}
 
-			if ( isset( $tag[3] ) && ! empty( $tag[3] ) ) {
+			if ( ! empty( $tag[3] ) ) {
 				$after = $tag[3];
 			}
 
@@ -679,8 +733,7 @@ function frontier_pseudo_magic_tags( $template, $data, $pod = null, $skip_unknow
 			}
 
 			return '';
-		},
-		$template
+		}
 	);
 }
 
@@ -984,5 +1037,13 @@ function frontier_end_template( $code, $base, $template, $pod ) {
 		unset( $pods_template_post_blocks['after'][ $pod->pod ] );
 	}
 
-	return pods_do_shortcode( $code, frontier_get_shortcodes() );
+	// Post-template shortcodes still need Pods template context after do_template() restores the flag.
+	$was_doing_template = pods_doing_template();
+	pods_doing_template( true );
+
+	$out = pods_do_shortcode( $code, frontier_get_shortcodes() );
+
+	pods_doing_template( $was_doing_template );
+
+	return $out;
 }

@@ -338,12 +338,17 @@ class PodsData {
 			$this->search_mode = PODS_GLOBAL_POD_SEARCH_MODE;
 		}
 
-		if ( $this->pod_data && 'settings' === $this->pod_data['type'] ) {
-			$this->id = $this->pod_data['name'];
+		$maybe_id_to_use = null;
 
-			$this->fetch( $this->id );
-		} elseif ( null !== $id && ! is_array( $id ) && ! is_object( $id ) ) {
-			$this->id = $id;
+		if ( $this->pod_data && 'settings' === $this->pod_data['type'] ) {
+			$maybe_id_to_use = $this->pod_data['name'];
+		} elseif ( pods_is_valid_item_id( $id ) ) {
+			$maybe_id_to_use = $id;
+		}
+
+		// Validate the $maybe_id_to_use to ensure it's a string or integer to prevent potential security issues.
+		if ( $maybe_id_to_use ) {
+			$this->id = $maybe_id_to_use;
 
 			$this->fetch( $this->id );
 		}
@@ -707,6 +712,12 @@ class PodsData {
 
 			$fragment_info = ! empty( $params->fragment_info ) ? $params->fragment_info : [];
 
+			// Check fragments for callers that pass user-influenced SQL.
+			$checked_from = [
+				'dynamic-embed',
+				'pick/get_object_data',
+			];
+
 			foreach ( $fragments_to_check as $fragment => $fragment_context ) {
 				if ( ! empty( $params->{$fragment} ) ) {
 					$sql_fragment = (array) $params->{$fragment};
@@ -719,7 +730,7 @@ class PodsData {
 						if (
 							! is_string( $sql_fragment_to_check )
 							|| empty( $params->from )
-							|| 'dynamic-embed' !== $params->from
+							|| ! in_array( $params->from, $checked_from, true )
 							|| pods_access_sql_fragment_is_allowed( $sql_fragment_to_check, $fragment_context, $fragment_info, $params )
 						) {
 							continue;
@@ -888,7 +899,7 @@ class PodsData {
 		/**
 		 * Filters whether the total_found should be calculated right away or not.
 		 *
-		 * @param boolean  $auto_calculate_total_found Whether to auto calculate total_found.
+		 * @param bool  $auto_calculate_total_found Whether to auto calculate total_found.
 		 * @param object   $params                     Select parameters.
 		 * @param PodsData $instance                   The current PodsData instance.
 		 *
@@ -1005,7 +1016,7 @@ class PodsData {
 		// Validate.
 		$params->page = pods_absint( $params->page );
 
-		$params->pagination = (boolean) $params->pagination;
+		$params->pagination = (bool) $params->pagination;
 
 		if ( 0 === $params->page || ! $params->pagination ) {
 			$params->page = 1;
@@ -1219,7 +1230,7 @@ class PodsData {
 			$this->search_mode = $params->search_mode;
 		}
 
-		$params->search = (boolean) $params->search;
+		$params->search = (bool) $params->search;
 
 		if ( 1 === (int) pods_v( 'pods_debug_params_all', 'get', 0 ) && pods_is_admin( array( 'pods' ) ) ) {
 			pods_debug( __METHOD__ . ':' . __LINE__ );
@@ -2021,7 +2032,7 @@ class PodsData {
 	 *
 	 * @param string  $table         Table name.
 	 * @param string  $fields
-	 * @param boolean $if_not_exists Check if the table exists.
+	 * @param bool $if_not_exists Check if the table exists.
 	 *
 	 * @return array|bool|mixed|null|void
 	 *
@@ -2693,8 +2704,8 @@ class PodsData {
 	 * Gets all tables in the WP database, optionally exclude WP core
 	 * tables, and/or Pods table by settings the parameters to false.
 	 *
-	 * @param boolean $wp_core
-	 * @param boolean $pods_tables restrict Pods 2x tables.
+	 * @param bool $wp_core
+	 * @param bool $pods_tables restrict Pods 2x tables.
 	 *
 	 * @return array
 	 *
@@ -2997,7 +3008,7 @@ class PodsData {
 		}
 
 		$field_compare         = strtoupper( trim( (string) pods_v( 'compare', $q, $field_compare, true ) ) );
-		$field_sanitize        = (boolean) pods_v( 'sanitize', $q, true );
+		$field_sanitize        = (bool) pods_v( 'sanitize', $q, true );
 		$field_sanitize_format = pods_v( 'sanitize_format', $q, null, true );
 		$field_cast            = pods_v( 'cast', $q, null, true );
 

@@ -71,7 +71,7 @@ class PodsField_Link extends PodsField_Website {
 			],
 			static::$type . '_new_window'        => [
 				'label'      => __( 'Open link in new window by default', 'pods' ),
-				'default'    => apply_filters( 'pods_form_ui_field_link_new_window', 0, static::$type ),
+				'default'    => 0 === (int) apply_filters( 'pods_form_ui_field_link_new_window', 0, static::$type ) ? 0 : 1,
 				'type'       => 'boolean',
 				'dependency' => false,
 			],
@@ -125,6 +125,7 @@ class PodsField_Link extends PodsField_Website {
 	 * {@inheritdoc}
 	 */
 	public function display( $value = null, $name = null, $options = null, $pod = null, $id = null ) {
+		$options = $this->normalize_options( $options );
 
 		// Validate for an array because display is also used for the get_post_meta filters along the function chain
 		if ( ! is_array( $value ) ) {
@@ -135,9 +136,7 @@ class PodsField_Link extends PodsField_Website {
 		$value = $this->pre_save( $value, $id, $name, $options, null, $pod );
 
 		if ( ! empty( $value['text'] ) ) {
-			$value['text'] = $this->strip_html( $value['text'], $options );
-			$value['text'] = $this->strip_shortcodes( $value['text'], $options );
-			$value['text'] = $this->trim_whitespace( $value['text'], $options );
+			$value['text'] = $this->strip_and_trim( $value['text'], $options );
 		}
 
 		if ( ! empty( $value['url'] ) ) {
@@ -262,8 +261,7 @@ class PodsField_Link extends PodsField_Website {
 	 * {@inheritdoc}
 	 */
 	public function pre_save( $value, $id = null, $name = null, $options = null, $fields = null, $pod = null, $params = null ) {
-
-		$options = ( is_array( $options ) || is_object( $options ) ) ? $options : (array) $options;
+		$options = $this->normalize_options( $options );
 
 		// Update from a single (non array) input field (like website) if the field updates
 		if ( is_string( $value ) ) {
@@ -280,20 +278,20 @@ class PodsField_Link extends PodsField_Website {
 
 		// Start URL format
 		if ( ! empty( $value['url'] ) ) {
+			$value['url'] = $this->strip_and_trim( $value['url'], $options );
 			$value['url'] = $this->validate_url( $value['url'], $options );
 		}
 
 		// Start Title format
 		if ( ! empty( $value['text'] ) ) {
-			$value['text'] = $this->strip_html( $value['text'], $options );
-			$value['text'] = $this->strip_shortcodes( $value['text'], $options );
-			$value['text'] = $this->trim_whitespace( $value['text'], $options );
+			$value['text'] = $this->strip_and_trim( $value['text'], $options );
 		}
 
 		// Start Target format
 		if ( ! empty( $value['target'] ) ) {
+			$value['target'] = $this->strip_and_trim( $value['target'], $options );
 			$value['target'] = $this->validate_target( $value['target'] );
-		} elseif ( ! isset( $value['target'] ) && 1 === (int) pods_v( static::$type . '_new_window', $options, 0 ) ) {
+		} elseif ( 1 === (int) pods_v( static::$type . '_new_window', $options ) ) {
 			$value['target'] = '_blank';
 		}
 
@@ -305,7 +303,7 @@ class PodsField_Link extends PodsField_Website {
 	 * Init the editor needed for WP Link modal to work
 	 */
 	public function validate_link_modal() {
-		$init = (boolean) pods_static_cache_get( 'init', __METHOD__ );
+		$init = (bool) pods_static_cache_get( 'init', __METHOD__ );
 
 		if ( $init ) {
 			return;

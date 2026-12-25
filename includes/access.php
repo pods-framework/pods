@@ -395,6 +395,174 @@ function pods_current_user_can_access_object( array $args, string $access_type =
 }
 
 /**
+ * Restrict relationship pick post statuses to those the current user can access.
+ *
+ * Intersects the field-configured status list with statuses allowed by capability
+ * for the related post type. `_pods_any` expands to the statuses the user can access.
+ *
+ * @since 3.3.9.3
+ *
+ * @param string       $post_type          Related post type name.
+ * @param array|string $requested_statuses Statuses from the field config.
+ *
+ * @return string[] Statuses safe to query for the current user.
+ */
+function pods_access_restrict_pick_post_statuses( string $post_type, $requested_statuses ): array {
+	$requested_statuses = pods_access_normalize_pick_post_statuses( $requested_statuses );
+
+	$post_type_object = get_post_type_object( $post_type );
+
+	$can_read_private = false;
+	$can_edit_posts   = false;
+
+	if ( is_user_logged_in() ) {
+		$read_private_cap = ( $post_type_object && ! empty( $post_type_object->cap->read_private_posts ) )
+			? $post_type_object->cap->read_private_posts
+			: 'read_private_posts';
+		$edit_posts_cap   = ( $post_type_object && ! empty( $post_type_object->cap->edit_posts ) )
+			? $post_type_object->cap->edit_posts
+			: 'edit_posts';
+
+		$can_read_private = current_user_can( $read_private_cap );
+		$can_edit_posts   = current_user_can( $edit_posts_cap );
+	}
+
+	if ( in_array( '_pods_any', $requested_statuses, true ) ) {
+		$requested_statuses = [ 'publish' ];
+
+		if ( $can_read_private ) {
+			$requested_statuses[] = 'private';
+		}
+
+		if ( $can_edit_posts ) {
+			$requested_statuses[] = 'draft';
+			$requested_statuses[] = 'pending';
+			$requested_statuses[] = 'future';
+		}
+	}
+
+	$allowed = [];
+
+	foreach ( $requested_statuses as $status ) {
+		$status = (string) $status;
+
+		if ( '' === $status || '_pods_any' === $status ) {
+			continue;
+		}
+
+		if ( 'publish' === $status ) {
+			$allowed[] = $status;
+			continue;
+		}
+
+		if ( 'private' === $status ) {
+			if ( $can_read_private ) {
+				$allowed[] = $status;
+			}
+			continue;
+		}
+
+		$status_object = get_post_status_object( $status );
+
+		// Public non-private statuses remain queryable without edit caps.
+		if (
+			$status_object
+			&& ! empty( $status_object->public )
+			&& empty( $status_object->protected )
+			&& empty( $status_object->private )
+		) {
+			$allowed[] = $status;
+			continue;
+		}
+
+		if ( $can_edit_posts ) {
+			$allowed[] = $status;
+		}
+	}
+
+	if ( empty( $allowed ) ) {
+		$allowed = [ 'publish' ];
+	}
+
+	/**
+	 * Allow filtering the restricted pick post statuses for the current user.
+	 *
+	 * @since 3.3.9.3
+	 *
+	 * @param string[] $allowed            Statuses allowed for the current user.
+	 * @param string   $post_type          Related post type name.
+	 * @param string[] $requested_statuses Normalized statuses from the field config.
+	 */
+	$allowed = (array) apply_filters(
+		'pods_access_restrict_pick_post_statuses',
+		$allowed,
+		$post_type,
+		$requested_statuses
+	);
+
+	$allowed = array_values( array_unique( $allowed ) );
+
+	return $allowed;
+}
+
+/**
+ * Normalize pick_post_status field values into a string list.
+ *
+ * @since 3.3.9.3
+ *
+ * @param array|string|null $requested_statuses Raw field status config.
+ *
+ * @return string[]
+ */
+function pods_access_normalize_pick_post_statuses( $requested_statuses ): array {
+	if ( empty( $requested_statuses ) ) {
+		return [ 'publish' ];
+	}
+
+	if ( is_string( $requested_statuses ) ) {
+		$requested_statuses = pods_maybe_safely_unserialize( $requested_statuses );
+
+		if ( is_string( $requested_statuses ) ) {
+			$requested_statuses = explode( ',', $requested_statuses );
+		}
+	}
+
+	if ( ! is_array( $requested_statuses ) ) {
+		return [ 'publish' ];
+	}
+
+	$requested_statuses = array_values( array_filter( array_map( 'strval', $requested_statuses ) ) );
+
+	return ! empty( $requested_statuses ) ? $requested_statuses : [ 'publish' ];
+}
+
+/**
+ * Build a post_status WHERE fragment restricted to statuses the current user can access.
+ *
+ * @since 3.3.9.3
+ *
+ * @param string       $post_type          Related post type name.
+ * @param array|string $requested_statuses Statuses from the field config.
+ *
+ * @return string SQL WHERE fragment for post_status.
+ */
+function pods_access_restricted_pick_post_status_where( string $post_type, $requested_statuses ): string {
+	global $wpdb;
+
+	$allowed = pods_access_restrict_pick_post_statuses( $post_type, $requested_statuses );
+
+	// Use "=" for a single status so pick/get_object_data fragment checks allow publish-only.
+	if ( 1 === count( $allowed ) ) {
+		return (string) $wpdb->prepare( '`t`.`post_status` = %s', $allowed[0] );
+	}
+
+	$placeholders = implode( ', ', array_fill( 0, count( $allowed ), '%s' ) );
+
+	// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Placeholders are generated from a fixed %s list.
+	return (string) $wpdb->prepare( "`t`.`post_status` IN ( {$placeholders} )", ...$allowed );
+}
+
+/**
  * Build and map the capabilities that a specific object type/name/ID have in relation to a user ID.
  *
  * @since 3.1.0
@@ -687,6 +855,7 @@ function pods_is_type_public( array $args, string $context = 'shortcode' ): bool
 	$is_settings_pod = 'settings' === $info['object_type'];
 
 	$is_shortcode_context = 'shortcode' === $context;
+	$is_rest_context      = 'rest' === $context;
 
 	if (
 		$info['pod'] instanceof Pod
@@ -746,12 +915,12 @@ function pods_is_type_public( array $args, string $context = 'shortcode' ): bool
 			}
 		} elseif ( 'user' === $info['object_type'] ) {
 			// Users are not public for shortcodes.
-			if ( $is_shortcode_context ) {
+			if ( $is_shortcode_context || $is_rest_context ) {
 				$is_public = false;
 			}
 		} elseif ( $is_pod || $is_settings_pod ) {
 			// Pods need special default handling for shortcodes.
-			if ( $is_shortcode_context ) {
+			if ( $is_shortcode_context || $is_rest_context ) {
 				$first_pods_version = get_option( 'pods_framework_version_first' );
 				$first_pods_version = '' === $first_pods_version ? PODS_VERSION : $first_pods_version;
 
@@ -1388,10 +1557,11 @@ function pods_can_use_dynamic_feature_sql_clauses( ?string $clause_type = null )
  *
  * @param string|callable $callback The callback to check.
  * @param array           $params   Parameters used by Pods::helper() method.
+ * @param mixed|null      $value    The value that will be passed to the callback.
  *
  * @return bool Whether the callback can be used.
  */
-function pods_access_callback_allowed( $callback, array $params = [] ): bool {
+function pods_access_callback_allowed( $callback, array $params = [], $value = null ): bool {
 	// Class-based callbacks are disabled by default; only plain function-name string callbacks are permitted. Set the PODS_ALLOW_CLASS_CALLBACKS constant to true (or use the "pods_access_allow_class_callbacks" filter) to permit closures, invokable objects, array callables, and "Class::method" strings.
 	$allow_class_callbacks = defined( 'PODS_ALLOW_CLASS_CALLBACKS' ) && PODS_ALLOW_CLASS_CALLBACKS;
 
@@ -1614,6 +1784,41 @@ function pods_access_callback_allowed( $callback, array $params = [] ): bool {
 
 	if ( ! $is_allowed ) {
 		pods_access_record_disallowed_display_callback( $callback );
+	}
+
+	// Check certain callbacks to see if object is public and if the user has access to it.
+	if ( $is_allowed ) {
+		$post_related_callbacks = [
+			'get_permalink',
+			'get_the_date',
+			'get_the_excerpt',
+			'get_the_modified_date',
+			'get_the_modified_time',
+			'get_the_post_thumbnail',
+			'get_the_post_thumbnail_url',
+			'get_the_time',
+			'get_the_title',
+		];
+
+		if ( is_scalar( $value ) && in_array( $normalized_callback, $post_related_callbacks, true ) ) {
+			$post = get_post( (int) $value );
+
+			if ( $post ) {
+				$post_info = [
+					'object_type' => 'post_type',
+					'object_name' => $post->post_type,
+					'item_id'     => $post->ID,
+				];
+
+				// Block when the post is private/draft or password-protected for the current user.
+				if (
+					pods_access_bypass_private_post( $post_info )
+					|| pods_access_bypass_post_with_password( $post_info )
+				) {
+					$is_allowed = false;
+				}
+			}
+		}
 	}
 
 	return $is_allowed;
@@ -2248,10 +2453,11 @@ function pods_access_bleep_text( $value ) {
  *
  * @param array|object $data                        The data to be bleeped.
  * @param array        $additional_bleep_properties The additional properties to be bleeped from objects and arrays.
+ * @param bool         $remove                      Whether to remove the bleeped properties.
  *
  * @return array|object The bleeped data.
  */
-function pods_access_bleep_data( $data, array $additional_bleep_properties = [] ) {
+function pods_access_bleep_data( $data, array $additional_bleep_properties = [], $remove = false ) {
 	$bleep_properties = [
 		'user_pass',
 		'user_activation_key',
@@ -2270,23 +2476,104 @@ function pods_access_bleep_data( $data, array $additional_bleep_properties = [] 
 
 	$bleep_properties = array_merge( $bleep_properties, $additional_bleep_properties );
 
+	// Determine the displayed user ID from the data when present so a user can still see their own account details.
+	$user_id_for_check = null;
+
+	if ( $data instanceof WP_User ) {
+		$user_id_for_check = (int) $data->ID;
+	} elseif ( is_array( $data ) && isset( $data['ID'] ) && isset( $data['user_login'] ) ) {
+		$user_id_for_check = (int) $data['ID'];
+	}
+
+	if ( ! pods_access_can_display_user_data( $user_id_for_check ) ) {
+		$bleep_properties = array_merge( $bleep_properties, pods_access_user_sensitive_fields() );
+	}
+
 	$bleep_text = pods_access_bleep_placeholder();
 
 	if ( is_object( $data ) ) {
 		foreach ( $bleep_properties as $bleep_property ) {
 			if ( isset( $data->{$bleep_property} ) ) {
-				$data->{$bleep_property} = 0 < strlen( (string) $data->{$bleep_property} ) ? $bleep_text : '';
+				if ( $remove ) {
+					unset( $data->{$bleep_property} );
+				} else {
+					$data->{$bleep_property} = 0 < strlen( (string) $data->{$bleep_property} ) ? $bleep_text : '';
+				}
 			}
 		}
 	} elseif ( is_array( $data ) ) {
 		foreach ( $bleep_properties as $bleep_property ) {
 			if ( isset( $data[ $bleep_property ] ) ) {
-				$data[ $bleep_property ] = 0 < strlen( (string) $data[ $bleep_property ] ) ? $bleep_text : '';
+				if ( $remove ) {
+					unset( $data[ $bleep_property ] );
+				} else {
+					$data[ $bleep_property ] = 0 < strlen( (string) $data[ $bleep_property ] ) ? $bleep_text : '';
+				}
 			}
 		}
 	}
 
 	return $data;
+}
+
+/**
+ * Get the list of sensitive user field names.
+ *
+ * @since 3.3.9.3
+ *
+ * @return string[] The list of sensitive user field names.
+ */
+function pods_access_user_sensitive_fields(): array {
+	/**
+	 * Allow filtering the list of sensitive user field names.
+	 *
+	 * @since 3.3.9.3
+	 *
+	 * @param string[] $fields The list of sensitive user field names.
+	 */
+	return (array) apply_filters(
+		'pods_access_user_sensitive_fields',
+		[
+			'user_email',
+			'user_login',
+			'user_nicename',
+			'user_url',
+		]
+	);
+}
+
+/**
+ * Determine whether the current user may display sensitive user data.
+ *
+ * @since 3.3.9.3
+ *
+ * @param null|int $reference_user_id The user ID being displayed. Defaults to the current user ID.
+ *
+ * @return bool Whether the current user may display sensitive user data (email, login, etc.)
+ */
+function pods_access_can_display_user_data( ?int $reference_user_id = null ): bool {
+	$is_user_logged_in = is_user_logged_in();
+
+	$can_display = false;
+
+	if ( $is_user_logged_in ) {
+		$can_display = current_user_can( 'list_users' ) || current_user_can( 'edit_users' );
+
+		// Check whether info can be displayed for the current user's own account.
+		if ( ! $can_display && $reference_user_id && get_current_user_id() === $reference_user_id ) {
+			$can_display = true;
+		}
+	}
+
+	/**
+	 * Allow filtering whether the current user may display sensitive user data.
+	 *
+	 * @since 3.3.9.3
+	 *
+	 * @param bool     $can_display       Whether the current user may display sensitive user data.
+	 * @param int|null $reference_user_id The user ID being displayed. Defaults to the current user ID.
+	 */
+	return (bool) apply_filters( 'pods_access_allow_user_data', $can_display, $reference_user_id );
 }
 
 /**
@@ -2354,6 +2641,7 @@ add_filter( 'pods_access_sql_fragment_is_allowed', 'pods_access_sql_fragment_dis
 add_filter( 'pods_access_sql_fragment_is_allowed', 'pods_access_sql_fragment_disallow_comments', 10, 2 );
 add_filter( 'pods_access_sql_fragment_is_allowed', 'pods_access_sql_fragment_disallow_unsafe_functions', 10, 2 );
 add_filter( 'pods_access_sql_fragment_is_allowed', 'pods_access_sql_fragment_disallow_unsafe_keywords', 10, 2 );
+add_filter( 'pods_access_sql_fragment_is_allowed', 'pods_access_sql_fragment_disallow_unsafe_hexadecimal', 10, 2 );
 add_filter( 'pods_access_sql_fragment_is_allowed', 'pods_access_sql_fragment_disallow_unsafe_tables', 10, 2 );
 add_filter( 'pods_access_sql_fragment_is_allowed', 'pods_access_sql_fragment_disallow_double_hyphens', 10, 2 );
 add_filter( 'pods_access_sql_fragment_is_allowed', 'pods_access_sql_fragment_disallow_subqueries', 10, 2 );
@@ -2476,6 +2764,9 @@ function pods_access_sql_fragment_disallow_unsafe_functions( bool $allowed, stri
 		'UNCOMPRESS',
 		'UNCOMPRESSED_LENGTH',
 
+		// Encoding / data extraction helpers that can reveal raw bytes or strings.
+		'ASCII',
+
 		// Error-based extraction (leak data through forced XPath / other errors).
 		'EXTRACTVALUE',
 		'UPDATEXML',
@@ -2486,6 +2777,13 @@ function pods_access_sql_fragment_disallow_unsafe_functions( bool $allowed, stri
 		// Common lib_mysqludf_sys UDFs.
 		'SYS_EXEC',
 		'SYS_EVAL',
+
+		// Lesser used string functions that aren't allowed.
+		'SUBSTRING',
+		'SUBSTR',
+		'MID',
+		'LEFT',
+		'RIGHT',
 	];
 
 	/**
@@ -2500,8 +2798,17 @@ function pods_access_sql_fragment_disallow_unsafe_functions( bool $allowed, stri
 
 	$unsafe_functions = array_unique( array_filter( array_merge( $unsafe_functions, $additional_unsafe_functions ) ) );
 
+	/*
+	 * Normalize the fragment before matching so that identifier quoting cannot
+	 * be used to evade the check, e.g. MySQL/MariaDB allow a quoted function
+	 * name to still be called as a function (e.g. "`SLEEP`(5)" or
+	 * "\"SLEEP\"(5)" when ANSI_QUOTES is active), and the quote marks can
+	 * also appear immediately before the function name with no whitespace.
+	 */
+	$normalized_sql = str_replace( [ '`', '"' ], '', $sql );
+
 	foreach ( $unsafe_functions as $unsafe_function ) {
-		if ( 1 === (int) preg_match( '/\s*' . preg_quote( $unsafe_function, '/' ) . '\s*\(/i', $sql ) ) {
+		if ( 1 === (int) preg_match( '/(?:^|[^\w])' . preg_quote( $unsafe_function, '/' ) . '\s*\(/i', $normalized_sql ) ) {
 			return false;
 		}
 	}
@@ -2524,11 +2831,17 @@ function pods_access_sql_fragment_disallow_unsafe_tables( bool $allowed, string 
 		return $allowed;
 	}
 
+	global $wpdb;
+
 	$unsafe_tables = [
 		'mysql.',
 		'information_schema.',
 		'performance_schema.',
 		'sys.',
+		// Sensitive WordPress tables (prefix-aware).
+		$wpdb->users,
+		$wpdb->usermeta,
+		$wpdb->options,
 	];
 
 	/**
@@ -2549,7 +2862,7 @@ function pods_access_sql_fragment_disallow_unsafe_tables( bool $allowed, string 
 	 * "`information_schema`.`tables`" or "information_schema . tables" both
 	 * normalize to "information_schema.tables".
 	 */
-	$normalized_sql = str_replace( '`', '', $sql );
+	$normalized_sql = str_replace( [ '`', '"' ], '', $sql );
 	$normalized_sql = preg_replace( '/\s*\.\s*/', '.', $normalized_sql );
 
 	foreach ( $unsafe_tables as $unsafe_table ) {
@@ -2662,10 +2975,40 @@ function pods_access_sql_fragment_disallow_unsafe_keywords( bool $allowed, strin
 
 	$unsafe_patterns = array_filter( $unsafe_patterns );
 
+	/*
+	 * Normalize the fragment before matching so that identifier quoting cannot
+	 * be used as a stand-in for whitespace between keywords, e.g. "LOAD`DATA`INFILE",
+	 * "LOAD\"DATA\"INFILE" (ANSI_QUOTES), or "INTO`OUTFILE`" all normalize to plain
+	 * keyword sequences that the patterns above can match against.
+	 */
+	$normalized_sql = str_replace( [ '`', '"' ], ' ', $sql );
+
 	foreach ( $unsafe_patterns as $unsafe_pattern ) {
-		if ( 1 === (int) preg_match( $unsafe_pattern, $sql ) ) {
+		if ( 1 === (int) preg_match( $unsafe_pattern, $normalized_sql ) ) {
 			return false;
 		}
+	}
+
+	return $allowed;
+}
+
+/**
+ * Disallow unsafe hexadecimal from being used in SQL fragments.
+ *
+ * @since 3.1.0
+ *
+ * @param bool   $allowed Whether the SQL fragment is allowed to be used.
+ * @param string $sql     The SQL fragment to check.
+ *
+ * @return bool Whether the SQL fragment is allowed to be used.
+ */
+function pods_access_sql_fragment_disallow_unsafe_hexadecimal( bool $allowed, string $sql ): bool {
+	if ( ! $allowed ) {
+		return $allowed;
+	}
+
+	if ( 1 === (int) preg_match( '/0[xX][0-9a-fA-F]+/', $sql ) ) {
+		return false;
 	}
 
 	return $allowed;
@@ -2684,7 +3027,7 @@ function pods_access_sql_fragment_disallow_unsafe_keywords( bool $allowed, strin
 function pods_access_sql_fragment_disallow_subqueries( bool $allowed, string $sql ): bool {
 	return (
 		$allowed
-		&& 0 === (int) preg_match( '/\s*SELECT(\s|\()+/i', $sql )
+		&& 0 === (int) preg_match( '/(?:^|[^\w])SELECT\W/i', $sql )
 	);
 }
 
@@ -2731,21 +3074,38 @@ function pods_access_sql_fragment_disallow_post_status( bool $allowed, string $s
 	) {
 		$post_type_object = get_post_type_object( $info['object_name'] );
 
-		if (
-			$post_type_object instanceof WP_Post_Type
-			&& $post_type_object->cap->edit_posts
-			&& current_user_can( $post_type_object->cap->edit_posts )
-		) {
-			return true;
+		if ( $post_type_object instanceof WP_Post_Type ) {
+			if (
+				! empty( $post_type_object->cap->edit_posts )
+				&& current_user_can( $post_type_object->cap->edit_posts )
+			) {
+				return true;
+			}
+
+			if (
+				! empty( $post_type_object->cap->read_private_posts )
+				&& current_user_can( $post_type_object->cap->read_private_posts )
+			) {
+				return true;
+			}
 		}
 	}
 
 	// Check for variations and exclude them, if post_status still matches then return false.
 	$safe_sql = preg_replace(
-		'/post_status\s*=\s*(?:\'publish\'|"publish")/i',
+		'/(?:[`"]?post_status[`"]?)\s*=\s*(?:\'publish\'|"publish")/i',
 		'',
 		$sql
 	);
+
+	// Allow publish-only IN() lists used by restricted relationship lookups.
+	if ( null !== $safe_sql ) {
+		$safe_sql = preg_replace(
+			'/(?:[`"]?post_status[`"]?)\s+IN\s*\(\s*(?:\'publish\'|"publish")\s*\)/i',
+			'',
+			$safe_sql
+		);
+	}
 
 	return (
 		null === $safe_sql
@@ -2936,7 +3296,16 @@ function pods_access_form_nonce_action( $pod, $id, $submitted_fields, $uri_hash 
 
 	$field_hash = pods_access_form_field_hash( $submitted_fields );
 
-	return 'pods_form_' . (string) $pod . '_' . (string) $uid . '_' . (int) $id . '_' . (string) $uri_hash . '_' . (string) $field_hash;
+	// Hash structured components so segments cannot be repartitioned.
+	$action_payload = json_encode( [
+		(string) $pod,
+		(string) $uid,
+		(int) $id,
+		(string) $uri_hash,
+		(string) $field_hash,
+	] );
+
+	return 'pods_form_' . wp_hash( $action_payload, 'nonce' );
 }
 
 /**
@@ -2998,6 +3367,31 @@ function pods_access_verify_form_nonce( $nonce, $pod, $id, $submitted_fields, $u
  * @return string The hidden field HTML.
  */
 function pods_access_get_form_nonce_fields( $pod, $id, $submitted_fields, $nonce_field_names = null, $uri_hash = null ) {
+	$nonce_fields = pods_access_get_nonce_fields( $pod, $id, $submitted_fields, $nonce_field_names, $uri_hash );
+
+	$html = '';
+
+	foreach ( $nonce_fields as $name => $value ) {
+		$html .= PodsForm::field( $name, $value, 'hidden' );
+	}
+
+	return $html;
+}
+
+/**
+ * Get nonce fields and their values.
+ *
+ * @since 3.3.9.3
+ *
+ * @param string       $pod               The Pod name.
+ * @param int|string   $id                The item ID.
+ * @param array|string $submitted_fields  The fields array or comma-separated string.
+ * @param array|null   $nonce_field_names The hidden nonce field names. Defaults to standard nonce form fields.
+ * @param string|null  $uri_hash          The URI hash. Defaults to the current path hash.
+ *
+ * @return array The nonce fields and their values.
+ */
+function pods_access_get_nonce_fields( $pod, $id, $submitted_fields, $nonce_field_names = null, $uri_hash = null ) {
 	if ( null === $nonce_field_names ) {
 		$nonce_field_names = pods_access_form_field_names( 'form' );
 	}
@@ -3009,13 +3403,13 @@ function pods_access_get_form_nonce_fields( $pod, $id, $submitted_fields, $nonce
 	$form  = pods_access_form_normalize_fields( $submitted_fields );
 	$nonce = pods_access_create_form_nonce( $pod, $id, $submitted_fields, $uri_hash );
 
-	$html  = PodsForm::field( $nonce_field_names['nonce'], $nonce, 'hidden' );
-	$html .= PodsForm::field( $nonce_field_names['pod'], (string) $pod, 'hidden' );
-	$html .= PodsForm::field( $nonce_field_names['id'], (int) $id, 'hidden' );
-	$html .= PodsForm::field( $nonce_field_names['uri'], (string) $uri_hash, 'hidden' );
-	$html .= PodsForm::field( $nonce_field_names['form'], $form, 'hidden' );
-
-	return $html;
+	return [
+		$nonce_field_names['nonce'] => $nonce,
+		$nonce_field_names['pod']   => (string) $pod,
+		$nonce_field_names['id']    => (int) $id,
+		$nonce_field_names['uri']   => (string) $uri_hash,
+		$nonce_field_names['form']  => $form,
+	];
 }
 
 /**
@@ -3092,4 +3486,116 @@ function pods_access_form_nonce_present_in_request( $context = 'form', $group_ke
 	$nonce             = pods_v( $nonce_field_names['nonce'], $source );
 
 	return is_string( $nonce );
+}
+
+/**
+ * Whether the current user can use a front-end form feature for a pod item.
+ *
+ * @since 3.3.9.3
+ *
+ * @param Pod|Pods|object $pod      The Pod or Pods object.
+ * @param int|string      $item_id  The item ID (0 when adding).
+ * @param string|null     $form_key Optional form key context.
+ *
+ * @return bool Whether the current user can access the form feature.
+ */
+function pods_current_user_can_access_form_feature( $pod, $item_id = 0, $form_key = null ): bool {
+	$access_type = ( 0 < (int) $item_id ) ? 'edit' : 'add';
+
+	$access_info = [
+		'item_id' => ( 'edit' === $access_type ) ? (int) $item_id : null,
+	];
+
+	if ( $pod instanceof Pods ) {
+		$access_info['pods'] = $pod;
+	} else {
+		$access_info['pod'] = $pod;
+	}
+
+	return (
+		pods_can_use_dynamic_feature_unrestricted( $access_info, 'form', $access_type )
+		|| pods_current_user_can_access_object( $access_info, $access_type, $form_key )
+	);
+}
+
+/**
+ * Un-prefix Pods AJAX `_podsfix_` params without overwriting existing keys.
+ *
+ * Prefixed values only fill keys that are not already present. Keys that would
+ * un-prefix to a `_pods*` name are skipped entirely.
+ *
+ * @since 3.3.9.3
+ *
+ * @param array $params      Params usually from pods_unslash( $_POST ).
+ * @param bool  $mirror_post Whether to mirror missing un-prefixed keys into $_POST.
+ *
+ * @return array Un-prefixed params with existing keys left alone.
+ */
+function pods_unprefix_ajax_params( array $params, bool $mirror_post = false ): array {
+	$prefix   = '_podsfix_';
+
+	$result          = [];
+	$prefixed_result = [];
+
+	foreach ( $params as $key => $value ) {
+		$key_string = (string) $key;
+		$has_prefix = ( 0 === strpos( $key_string, $prefix ) );
+
+		// Keep the real routed action key as-is.
+		if ( 'action' === $key_string ) {
+			$result[ $key_string ] = $value;
+
+			continue;
+		}
+
+		// Already-unprefixed keys pass through unchanged.
+		if ( ! $has_prefix ) {
+			$result[ $key_string ] = $value;
+
+			continue;
+		}
+
+		$unprefixed = substr( $key_string, strlen( $prefix ) );
+
+		// Do not recreate `_pods*` keys from a prefixed name.
+		if ( 0 === strpos( (string) $unprefixed, '_pods' ) ) {
+			continue;
+		}
+
+		$prefixed_result[ $unprefixed ] = $value;
+
+		if ( $mirror_post && ! isset( $_POST[ $unprefixed ] ) ) {
+			// phpcs:ignore WordPress.Security.NonceVerification.Missing
+			$_POST[ $unprefixed ] = isset( $_POST[ $key_string ] ) ? $_POST[ $key_string ] : $value;
+		}
+	}
+
+	foreach ( $prefixed_result as $key => $value ) {
+		if ( ! isset( $result[ $key ] ) ) {
+			$result[ $key ] = $value;
+		}
+	}
+
+	return $result;
+}
+
+/**
+ * Get the list of user privileged field names that should require additional user edit capabilities to modify.
+ *
+ * @since 3.3.9.3
+ *
+ * @return string[] The list of user privileged field names.
+ */
+function pods_access_user_privileged_field_names(): array {
+	return [
+		'user_activation_key',
+		'spam',
+		'deleted',
+		'caps',
+		'cap_key',
+		'roles',
+		'role',
+		'allcaps',
+		'capabilities',
+	];
 }

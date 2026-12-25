@@ -116,6 +116,81 @@ class PodsField_BooleanTest extends Pods_UnitTestCase {
 	}
 
 	/**
+	 * @covers  ::display
+	 * @depends test_method_display_exists
+	 */
+	public function test_display_maps_one_to_yes_label() {
+		$result = $this->field->display(
+			1,
+			null,
+			[
+				'boolean_yes_label' => 'Affirmative',
+				'boolean_no_label'  => 'Negative',
+			]
+		);
+
+		$this->assertEquals( 'Affirmative', $result );
+	}
+
+	/**
+	 * @covers  ::display
+	 * @depends test_method_display_exists
+	 */
+	public function test_display_maps_zero_to_no_label() {
+		$result = $this->field->display(
+			0,
+			null,
+			[
+				'boolean_yes_label' => 'Affirmative',
+				'boolean_no_label'  => 'Negative',
+			]
+		);
+
+		$this->assertEquals( 'Negative', $result );
+	}
+
+	/**
+	 * @covers  ::display
+	 * @depends test_method_display_exists
+	 */
+	public function test_display_maps_string_one_and_zero_to_labels() {
+		$options = [
+			'boolean_yes_label' => 'Y',
+			'boolean_no_label'  => 'N',
+		];
+
+		$this->assertEquals( 'Y', $this->field->display( '1', null, $options ) );
+		$this->assertEquals( 'N', $this->field->display( '0', null, $options ) );
+	}
+
+	/**
+	 * @covers  ::display
+	 * @depends test_method_display_exists
+	 */
+	public function test_display_maps_boolean_true_false_to_labels() {
+		$options = [
+			'boolean_yes_label' => 'Y',
+			'boolean_no_label'  => 'N',
+		];
+
+		$this->assertEquals( 'Y', $this->field->display( true, null, $options ) );
+		$this->assertEquals( 'N', $this->field->display( false, null, $options ) );
+	}
+
+	/**
+	 * @covers  ::display
+	 * @depends test_method_display_exists
+	 */
+	public function test_display_leaves_unmapped_values_unchanged() {
+		$options = [
+			'boolean_yes_label' => 'Y',
+			'boolean_no_label'  => 'N',
+		];
+
+		$this->assertEquals( 2, $this->field->display( 2, null, $options ) );
+	}
+
+	/**
 	 * @covers ::input
 	 */
 	public function test_method_input_exists() {
@@ -493,6 +568,62 @@ class PodsField_BooleanTest extends Pods_UnitTestCase {
 	 */
 	public function test_method_pre_save_value_capitalized_foo_matches_capitalized_no_label() {
 		$this->assertEquals( 0, $this->field->pre_save( 'Foo', null, null, array( 'boolean_no_label' => 'Foo' ) ) );
+	}
+
+	/**
+	 * @covers  ::pre_save
+	 * @depends test_method_pre_save_exists
+	 */
+	public function test_pre_save_truthy_variants() {
+		$this->assertEquals( 1, $this->field->pre_save( true ) );
+		$this->assertEquals( 1, $this->field->pre_save( '1' ) );
+		$this->assertEquals( 1, $this->field->pre_save( 'true' ) );
+		$this->assertEquals( 1, $this->field->pre_save( 'True' ) );
+		$this->assertEquals( 1, $this->field->pre_save( 'on' ) );
+		$this->assertEquals( 1, $this->field->pre_save( 'On' ) );
+	}
+
+	/**
+	 * @covers  ::pre_save
+	 * @depends test_method_pre_save_exists
+	 */
+	public function test_pre_save_falsy_variants() {
+		$this->assertEquals( 0, $this->field->pre_save( false ) );
+		$this->assertEquals( 0, $this->field->pre_save( '0' ) );
+		$this->assertEquals( 0, $this->field->pre_save( 'false' ) );
+		$this->assertEquals( 0, $this->field->pre_save( 'False' ) );
+		$this->assertEquals( 0, $this->field->pre_save( 'off' ) );
+		$this->assertEquals( 0, $this->field->pre_save( 'Off' ) );
+		$this->assertEquals( 0, $this->field->pre_save( '' ) );
+		$this->assertEquals( 0, $this->field->pre_save( null ) );
+	}
+
+	/**
+	 * @covers  ::pre_save
+	 * @depends test_method_pre_save_exists
+	 */
+	public function test_pre_save_custom_yes_label_takes_precedence_over_truthy_parsing() {
+		/*
+		 * Matching the configured yes label short-circuits to 1 before pods_is_truthy().
+		 */
+		$this->assertEquals(
+			1,
+			$this->field->pre_save( 'Absolutely', null, null, [ 'boolean_yes_label' => 'Absolutely' ] )
+		);
+	}
+
+	/**
+	 * @covers  ::pre_save
+	 * @depends test_method_pre_save_exists
+	 */
+	public function test_pre_save_value_matching_no_label_is_still_zero() {
+		/*
+		 * Only the yes label short-circuits; a custom no label string is not treated as truthy.
+		 */
+		$this->assertEquals(
+			0,
+			$this->field->pre_save( 'Nope', null, null, [ 'boolean_no_label' => 'Nope' ] )
+		);
 	}
 
 	/**

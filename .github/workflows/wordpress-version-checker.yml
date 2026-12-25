@@ -12,6 +12,7 @@ permissions:
 
 jobs:
   wordpress-version-checker:
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     steps:
       - name: WordPress version checker

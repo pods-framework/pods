@@ -243,8 +243,8 @@ class PodsField_File extends PodsField {
 				'data'                  => apply_filters(
 					"pods_form_ui_field_{$type}_type_templates",
 					[
-						'rows'  => __( 'Rows', 'pods' ),
-						'tiles' => __( 'Tiles', 'pods' ),
+						'rows'  => __( 'Rows (small)', 'pods' ),
+						'tiles' => __( 'Rows (large)', 'pods' ),
 					]
 				),
 				'pick_format_single'    => 'dropdown',
@@ -423,6 +423,60 @@ class PodsField_File extends PodsField {
 	}
 
 	/**
+	 * Determine the Plupload parent post ID for field rendering.
+	 *
+	 * @since 3.3.9.3
+	 *
+	 * @param string|null $pod_type Pod type.
+	 * @param int         $item_id  Current item ID.
+	 *
+	 * @return int Parent post ID to use for uploads.
+	 */
+	public function get_plupload_parent_post_id( $pod_type, $item_id ) {
+		$item_id = (int) $item_id;
+
+		// Use the item being edited for post type pods.
+		if ( 'post_type' === $pod_type && 0 < $item_id ) {
+			return $item_id;
+		}
+
+		// Use the current post on admin add/edit screens only.
+		if ( is_admin() && function_exists( 'get_current_screen' ) ) {
+			$screen = get_current_screen();
+
+			if ( $screen && 'post' === $screen->base ) {
+				$post = get_post();
+
+				if ( $post instanceof WP_Post ) {
+					return (int) $post->ID;
+				}
+			}
+		}
+
+		return 0;
+	}
+
+	/**
+	 * Determine the attachment parent ID used when storing an uploaded file.
+	 *
+	 * @since 3.3.9.3
+	 *
+	 * @param string|null $pod_type Pod type.
+	 * @param int         $item_id  Current item ID.
+	 *
+	 * @return int Parent post ID for media_handle_upload.
+	 */
+	public function get_upload_attachment_parent_id( $pod_type, $item_id ) {
+		$item_id = (int) $item_id;
+
+		if ( 'post_type' === $pod_type && 0 < $item_id ) {
+			return $item_id;
+		}
+
+		return 0;
+	}
+
+	/**
 	 * {@inheritdoc}
 	 */
 	public function input( $name, $value = null, $options = null, $pod = null, $id = null ) {
@@ -552,12 +606,17 @@ class PodsField_File extends PodsField {
 		if ( 'plupload' === pods_v( static::$type . '_uploader', $options ) ) {
 			wp_enqueue_script( 'plupload-all' );
 
+			$pod_type = null;
+
 			if ( is_array( $args->pod ) ) {
 				$pod_name = $args->pod['name'];
+				$pod_type = pods_v( 'type', $args->pod );
 			} elseif ( $args->pod instanceof Pods ) {
 				$pod_name = $args->pod->pod;
+				$pod_type = pods_v( 'type', $args->pod->pod_data );
 			} elseif ( $args->pod instanceof Pod ) {
 				$pod_name = $args->pod->get_name();
+				$pod_type = $args->pod->get_type();
 			} else {
 				$pod_name = '';
 			}
@@ -580,12 +639,7 @@ class PodsField_File extends PodsField {
 
 			$uri_hash = wp_create_nonce( 'pods_uri_' . $_SERVER['REQUEST_URI'] );
 
-			// Backwards compatibility: Pass post ID if we're in an add or edit post screen.
-			$post = get_post();
-			$parent_post_id = 0;
-			if ( $post instanceof WP_Post ) {
-				$parent_post_id = $post->ID;
-			}
+			$parent_post_id = $this->get_plupload_parent_post_id( $pod_type, $id );
 
 			$nonce_name  = 'pods_upload:' . json_encode( compact( 'pod_name', 'field_name', 'uid', 'uri_hash', 'id', 'parent_post_id' ) );
 			$field_nonce = wp_create_nonce( $nonce_name );
@@ -811,12 +865,22 @@ class PodsField_File extends PodsField {
 				$attachment_data['post_title'] = $title;
 			}
 
-			// Update attachment parent if it's not set yet and we're updating a post.
+			// Update attachment parent when saving a post type item.
 			if ( 'post_type' === $pod_type && ! empty( $params->id ) ) {
-				$attachment = get_post( $attachment_id );
+				$target_parent  = (int) $params->id;
+				$current_parent = (int) $attachment->post_parent;
 
-				if ( isset( $attachment->post_parent ) && 0 === (int) $attachment->post_parent ) {
-					$attachment_data['post_parent'] = (int) $params->id;
+				if ( $current_parent !== $target_parent ) {
+					// Determine whether file is unattached, unowned, or owned by current user.
+					$can_reparent = (
+						0 === $current_parent
+						|| 0 === $attachment_author_id
+						|| ( $current_user_id && $attachment_author_id === $current_user_id )
+					);
+
+					if ( $can_reparent ) {
+						$attachment_data['post_parent'] = $target_parent;
+					}
 				}
 			}
 
@@ -1025,8 +1089,8 @@ class PodsField_File extends PodsField {
 			$link = '{{link}}';
 		}
 
-		$editable = (boolean) $editable;
-		$linked   = (boolean) $linked;
+		$editable = (bool) $editable;
+		$linked   = (bool) $linked;
 		?>
 		<li class="pods-file hidden" id="pods-file-<?php echo esc_attr( $id ); ?>">
 			<?php
@@ -1087,19 +1151,7 @@ class PodsField_File extends PodsField {
 		pods_session_start();
 
 		// Sanitize input @codingStandardsIgnoreLine
-		$params = pods_unslash( (array) $_POST );
-
-		foreach ( $params as $key => $value ) {
-			if ( 'action' === $key ) {
-				continue;
-			}
-
-			unset( $params[ $key ] );
-
-			$params[ str_replace( '_podsfix_', '', $key ) ] = $value;
-		}
-
-		$params = (object) $params;
+		$params = (object) pods_unprefix_ajax_params( pods_unslash( (array) $_POST ) );
 
 		$methods = [
 			'upload',
@@ -1181,6 +1233,14 @@ class PodsField_File extends PodsField {
 		if ( ! $field->is_file() ) {
 			return pods_error( __( 'Invalid field', 'pods' ), PodsInit::$admin );
 		}
+
+		// Require the same form object access as process_form.
+		if ( ! pods_current_user_can_access_form_feature( $pod, $id ) ) {
+			return pods_error( __( 'Unauthorized request', 'pods' ), PodsInit::$admin );
+		}
+
+		// Use the item ID as parent when available; otherwise leave unattached.
+		$upload_parent_post_id = $this->get_upload_attachment_parent_id( $pod->get_type(), $id );
 
 		if ( empty( self::$api ) ) {
 			self::$api = pods_api();
@@ -1285,7 +1345,7 @@ class PodsField_File extends PodsField {
 				}
 			}//end if
 
-			$custom_handler = apply_filters( 'pods_upload_handle', null, 'Filedata', $parent_post_id, $params, $field );
+			$custom_handler = apply_filters( 'pods_upload_handle', null, 'Filedata', $upload_parent_post_id, $params, $field );
 
 			if ( null === $custom_handler ) {
 
@@ -1296,8 +1356,8 @@ class PodsField_File extends PodsField {
 					$custom_dir  = pods_v( $field['type'] . '_upload_dir_custom', $field, '' );
 					$context_pod = null;
 
-					if ( $parent_post_id ) {
-						$context_pod = pods_get_instance( pods_v( 'name', $pod, false ), $parent_post_id );
+					if ( $upload_parent_post_id ) {
+						$context_pod = pods_get_instance( pods_v( 'name', $pod, false ), $upload_parent_post_id );
 
 						if ( ! $context_pod->exists() ) {
 							$context_pod = null;
@@ -1337,7 +1397,7 @@ class PodsField_File extends PodsField {
 				}
 
 				// Upload file.
-				$attachment_id = media_handle_upload( 'Filedata', $parent_post_id );
+				$attachment_id = media_handle_upload( 'Filedata', $upload_parent_post_id );
 
 				// End custom directory.
 				if ( 'wp' !== $upload_dir ) {
@@ -1371,7 +1431,15 @@ class PodsField_File extends PodsField {
 					$attachment['edit_link'] = get_edit_post_link( $attachment['ID'] );
 					$attachment['download']  = wp_get_attachment_url( $attachment['ID'] );
 
-					$attachment = apply_filters( 'pods_upload_attachment', $attachment, $params->item_id );
+					/**
+					 * Allow filtering the attachment returned to JSON after the attachment has been uploaded through AJAX.
+					 *
+					 * @since 2.7.0
+					 *
+					 * @param array $attachment     The attachment post data including filename, thumbnail, link, edit_link, and download.
+					 * @param int   $parent_post_id The parent post ID this attachment was uploaded to if provided, otherwise zero.
+					 */
+					$attachment = apply_filters( 'pods_upload_attachment', $attachment, $parent_post_id );
 
 					wp_send_json( $attachment );
 				}//end if

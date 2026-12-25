@@ -547,13 +547,20 @@ class PodsForm {
 				continue;
 			}
 
+			$attribute = (string) $attribute;
+
+			// Disallow on* attributes for security reasons.
+			if ( 0 === stripos( $attribute, 'on' ) ) {
+				continue;
+			}
+
 			if ( 'class' === $attribute ) {
 				$value = pods_enforce_safe_class( $value );
 			} elseif ( 'id' === $attribute ) {
 				$value = pods_enforce_safe_id( $value );
 			}
 
-			$final_attributes[ (string) $attribute ] = (string) $value;
+			$final_attributes[ $attribute ] = (string) $value;
 		}
 
 		if (pods_render_is_in_block()) {

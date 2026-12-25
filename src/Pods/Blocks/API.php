@@ -171,8 +171,14 @@ class API {
 		$blocks_config = (array) apply_filters( 'pods_blocks_api_config', $blocks_config );
 
 		// Sanitize callbackUrl for security.
-		foreach ( $blocks_config['commands'] as $key => $command ) {
-			$blocks_config['commands'][ $key ]['callbackUrl'] = pods_enforce_safe_url( (string) $command['callbackUrl'] );
+		if ( ! empty( $blocks_config['commands'] ) && is_array( $blocks_config['commands'] ) ) {
+			foreach ( $blocks_config['commands'] as $key => $command ) {
+				if ( ! is_array( $command ) || ! isset( $command['callbackUrl'] ) ) {
+					continue;
+				}
+
+				$blocks_config['commands'][ $key ]['callbackUrl'] = pods_enforce_safe_url( (string) $command['callbackUrl'] );
+			}
 		}
 
 		wp_localize_script( 'pods-blocks-api', 'podsBlocksConfig', $blocks_config );

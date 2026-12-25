@@ -3,9 +3,9 @@ Contributors: sc0ttkclark, zrothauser, keraweb, jimtrue, quasel, nicdford, james
 Donate link: https://friends.pods.io/
 Tags: pods, custom post types, custom taxonomies, content types, custom fields
 Requires at least: 6.8
-Tested up to: 7.0
+Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 3.4.0-a-2
+Stable tag: 3.4.0-a-4
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -186,9 +186,98 @@ Pods really wouldn't be where it is without all the contributions from our [dono
 
 * Fixed: Resolve magic tags like `{@id}`, `{@post_title}`, and `{@name}` in Relationship / Pick field `pick_where` and `pick_having` clauses against the current item context. #7406
 
-= 3.3.10 - June 8th, 2026 =
+= 3.3.10 - TBD =
 
 * Fixed: Resolved fatal error when calling the `Whatsit::count_groups()` method in some circumstances. (@markofapproval, @sc0ttkclark)
+
+= 3.3.9.5 - December 17th, 2026 =
+
+* Fixed: Templates > Resolve magic tag attribute parsing so quoted attribute values (including apostrophes) are not treated as field separators, and keep frontier template shortcodes in Pods template context through end/once/before/after tags. (@sc0ttkclark)
+* Fixed: Fields > Code (Syntax Highlighting) fields no longer strip HTML like iframe/embed map markup; added Allow iFrames and Allow Embeds options (default on) when Sanitize HTML is enabled. (@sc0ttkclark)
+
+= 3.3.9.4 - December 17th, 2026 =
+
+* Fixed: Config > Resolved issue with normalization for certain field options not seeing the current options set. (@sc0ttkclark)
+
+= 3.3.9.3 - December 17th, 2026 =
+
+This is a major security hardening release covering multiple areas of the plugin. We recommend updating as soon as possible.
+
+Additional releases with these security fixes have been backported to each major version of Pods from Pods 2.7 and above to make it easy to update.
+
+* Security: AJAX > Harden AJAX parameter un-prefixing and WPML compatibility validation so per-field capability checks cannot be bypassed. (Humberto Spatz via WPScan, @sc0ttkclark)
+* Security: Dependencies > Dependabot updates for NPM packages. (@sc0ttkclark)
+* Security: Field Display > Hardening improvements to context field value mapping. You can filter pods_map_field_values_context_info_allow_options to re-enable options/site options to be used again. (Kang MinSeok (AhnLab) via Patchstack, @sc0ttkclark)
+* Security: Field Display > Harden certain callback usage to check access rights. (WPScan, @sc0ttkclark)
+* Security: Field Display > Harden all field type pre-save/display methods to prevent potential XSS issues. (lil via Patchstack, @sc0ttkclark)
+* Security: Field Display > Use masking when outputting values from Password field types to prevent exposing sensitive values or potential XSS issues. (Hasyros, @sc0ttkclark)
+* Security: Field Display > Fix default sanitize_html handling when not set to prevent potential XSS issues. (Yuto Hyakumoto, @sc0ttkclark)
+* Security: Field Display > Harden field display sanitization defaults and website/password output handling to prevent potential XSS issues. (Jakub Herman via WPScan, @sc0ttkclark)
+* Security: Forms > Harden form nonce action construction so form parameters cannot be repartitioned. (0xd4rk5id3 - EnvoraSec via Wordfence, @sc0ttkclark)
+* Security: Forms > Hardening improvements to front-end form file and media parent handling. (Santh via Patchstack, @sc0ttkclark)
+* Security: Forms > Hardening improvements to form and block output handling. (Santh via Patchstack, @sc0ttkclark)
+* Security: Forms > Further harden form and API processing even if admin intentionally misuses them. (Jakub Herman via WPScan, @sc0ttkclark)
+* Security: Forms > Enforce object-level authorization on front-end form saves so a form nonce alone cannot edit another user's item. (vuxvinh via WPScan, Respect, @sc0ttkclark)
+* Security: Forms > Add more checks for user field editing on create. (@sc0ttkclark)
+* Security: Forms > Harden form submissions so omitted bound fields are not cleared on edit, keep shortcode form object access checks enabled, and tighten display-callback checks for private and password-protected posts. (Septio Noerdiansyah via Patchstack, Respect, @sc0ttkclark)
+* Security: Forms > Harden create-path field default handling so request data cannot set fields absent from the submitted allowlist. (0xbaaba, @sc0ttkclark)
+* Security: Forms > Harden form processing and validate against non-scalars. (Naoya Takahashi (nakko), Khanh Nguyen via Patchstack, @sc0ttkclark)
+* Security: Forms > Harden classic form validation messaging and dependency initialization scoping. (Deva Parekh via Patchstack, @sc0ttkclark)
+* Security: Forms > Harden tooltip initialization so only Pods help icons are bound and element metadata cannot override tooltip options. (AndrewN via Patchstack, @sc0ttkclark)
+* Security: Relationships > Hardening improvements to relationship query fragment checks. (HyeonGyun Yim via Patchstack, @sc0ttkclark)
+* Security: Relationships > Restrict relationship field post-status queries to statuses the current user can access. (SWAN-HTET-NAING, @sc0ttkclark)
+* Security: REST API > Require edit_users capability for REST writes to user role, roles, and capabilities fields, including fields that already exist. (Jakub Herman via WPScan, @sc0ttkclark)
+* Security: REST API > Harden REST API access checks for display and saving. (Dthangws via Patchstack, @sc0ttkclark)
+* Security: REST API > Harden REST API relationship field raw output for various objects. (Dthangws via Patchstack, @sc0ttkclark)
+* Security: REST API > Harden REST API relationship expansion allowlisting for object fields, nested depth, and related item access checks. (Dthangws via Patchstack, @sc0ttkclark)
+* Security: Shortcodes > Harden shortcode public vs non-public checks for posts with passwords. (Septio Noerdiansyah via Patchstack, @sc0ttkclark)
+* Security: Shortcodes > Harden shortcode related-item template access checks and front-end form upload/relationship AJAX and post_author field validation. (Septio Noerdiansyah via Patchstack, @sc0ttkclark)
+* Security: SQL > Harden SQL limitations with special characters in clauses. (Wordfence PRISM - Wordfence, Karthik Ramakrishnan via Wordfence, @sc0ttkclark)
+* Security: SQL > Harden SQL limitations with unsafe function calls in clauses. (Karthik Ramakrishnan via Wordfence, Wordfence PRISM - Wordfence, @sc0ttkclark)
+* Security: SQL > Harden SQL fragment checks for sensitive WordPress tables. (Ayukiab via Patchstack, @sc0ttkclark)
+* Security: SQL > Disallow hexadecimal characters in certain SQL clauses. (Karthik Ramakrishnan via Wordfence, @sc0ttkclark)
+* Security: Templates > Harden Pod Template editor output escaping when rich editing is disabled. (SWAN-HTET-NAING, @sc0ttkclark)
+* Security: Templates > Harden template shortcode and magic tag output handling, including attribute-context escaping after non-escaping helpers, to prevent potential XSS issues. (Deva Parekh via Patchstack, @sc0ttkclark)
+* Security: Templates > Harden template shortcode handling so frontier template shortcodes do not render outside Pods template context. (Quentin VILLAIN via WPScan, @sc0ttkclark)
+* Performance: Relationships > Prevent full table scans by deleting relationship data separately from different column pairs. (Steve Klingler, @sc0ttkclark)
+* Fixed: Configs > Prevent using reserved keywords as names for groups/fields. (@sc0ttkclark)
+* Fixed: Forms > Resolve issue with Field validation for unique fields. (@sc0ttkclark)
+* Fixed: Shortcodes > KSES usage in shortcode fixed, it was causing malformatted HTML. (@sc0ttkclark)
+
+= 3.3.9.2 - August 31st, 2026 =
+
+This is a major security hardening release covering multiple areas of the plugin. We recommend updating as soon as possible.
+
+Additional releases with these security fixes have been backported to each major version of Pods from Pods 2.7 and above to make it easy to update.
+
+* Security: Restricted display callbacks to an explicit allow list of safe functions, with optional customized additions requiring a dedicated prefix. Added detection and admin notices when disallowed display callbacks are used on a site. (Jakub Herman, @sc0ttkclark)
+* Security: Refactored form nonce handling to harden against submission misuse. (Jakub Herman, @sc0ttkclark)
+* Security: Hardened shortcode and block logic against output and query misuse. (Wordfence PRISM - Wordfence, @sc0ttkclark)
+* Security: Fixed post_status handling in the last security release so it only applies to user-provided inputs (not Pods internal logic). (@sc0ttkclark)
+* Security: Added anonymous form post handling back that had unintentionally been disabled in the last security release. (@sc0ttkclark)
+
+= 3.3.9.1 - August 14th, 2026 =
+
+This is a major security hardening release covering multiple areas of the plugin. We recommend updating as soon as possible.
+
+Additional releases with these security fixes have been backported to each major version of Pods from Pods 2.8 and above.
+
+* Security: Further restrictions on error handling and fallbacks. (Nhien Pham @nhienit - GalaxyOne, @thevietronin - GalaxyOne, @sc0ttkclark)
+* Security: General hardening improvements to how data queries are built and validated. (HaoNH @haoit, @onebitious, @sc0ttkclark)
+* Security: Additional restrictions on how certain values are processed when displayed. (@sc0ttkclark)
+* Security: Improved safety when handling previously stored data. (@sc0ttkclark)
+* Security: Removed a legacy request-handling path that is no longer needed. (HaoNH @haoit, @sc0ttkclark)
+* Security: Tightened access requirements for certain background requests. (HaoNH @haoit, @sc0ttkclark)
+* Security: Improved consistency and enforcement of access and validation checks. (Youness HFA from AGBS Pentest Team @YounesHfa, HaoNH @haoit, @onebitious, @sc0ttkclark)
+* Security: Hardening improvements to file and media handling. (@sc0ttkclark)
+* Security: Additional safeguards for file and template handling. (@sc0ttkclark)
+* Security: Improved handling of displayed content. (@sc0ttkclark)
+* Security: Added extra verification for admin forms and actions. (@sc0ttkclark)
+* Security: Additional validation for imported content. (@sc0ttkclark)
+* Security: Improved handling of content based on user permissions. (@sc0ttkclark)
+* Security: Updated bundled third-party JavaScript dependencies. (@sc0ttkclark)
+* Security: Added a filter to optionally restrict access to the REST API documentation endpoint, which remains public by default. (@sc0ttkclark)
+* Security: Additional automated test coverage for the changes in this release. (@sc0ttkclark)
 
 = 3.3.9 - May 20th, 2026 =
 

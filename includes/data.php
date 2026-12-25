@@ -1399,6 +1399,36 @@ function pods_create_slug( $value, $strict = true ) {
 }
 
 /**
+ * Whether a value is a valid Pods item ID or slug for loading a single item.
+ *
+ * Accepts empty/no-item values used for add flows, non-negative integers, and
+ * strings that already match a strict pods_create_slug() result (digits and
+ * lowercase a-z / dashes only). Arrays, objects, and SQL-shaped strings are rejected.
+ *
+ * @since 3.3.9.3
+ *
+ * @param int|string|null $id          The item ID or slug to validate.
+ * @param bool            $allow_empty Whether to allow empty (default false).
+ *
+ * @return bool Whether the value is a valid item ID or slug.
+ */
+function pods_is_valid_item_id( $id, $allow_empty = false ): bool {
+	if ( null === $id || '' === $id || 0 === $id || '0' === $id ) {
+		return $allow_empty;
+	}
+
+	if ( is_int( $id ) ) {
+		return 0 <= (int) $id;
+	}
+
+	if ( ! is_string( $id ) ) {
+		return false;
+	}
+
+	return $id === pods_create_slug( $id );
+}
+
+/**
  * Build a unique slug
  *
  * @param string       $slug        The slug value
@@ -1474,8 +1504,8 @@ function pods_unique_slug( $slug, $column_name, $pod, $pod_id = 0, $id = 0, $obj
  * Return a lowercase alphanumeric name (use pods_js_name if you want "_" instead of "-" )
  *
  * @param string  $orig             Input string to clean
- * @param boolean $lower            Force lowercase
- * @param boolean $trim_underscores Whether to trim off underscores
+ * @param bool $lower            Force lowercase
+ * @param bool $trim_underscores Whether to trim off underscores
  *
  * @return string Sanitized name
  *
@@ -1508,7 +1538,7 @@ function pods_clean_name( $orig, $lower = true, $trim_underscores = false ) {
  * Return a lowercase alphanumeric name (with underscores) for safe JavaScript variable names.
  *
  * @param string  $orig  Input string to clean.
- * @param boolean $lower Whether to force lowercase.
+ * @param bool $lower Whether to force lowercase.
  *
  * @return string The sanitized name.
  *
@@ -1641,7 +1671,7 @@ function pods_mb_strlen( $string ) {
 function pods_mb_substr( $string, $start, $length = null, $encoding = null ) {
 	if ( function_exists( 'mb_substr' ) ) {
 		if ( null === $encoding ) {
-			$encoding = mb_internal_encoding();
+			return mb_substr( $string, $start, $length );
 		}
 
 		return mb_substr( $string, $start, $length, $encoding );
@@ -1651,13 +1681,117 @@ function pods_mb_substr( $string, $start, $length = null, $encoding = null ) {
 }
 
 /**
+ * Determine whether a magic-tag helper already performs output escaping.
+ *
+ * @since 3.3.9.3
+ *
+ * @param string $helper_name Helper / callback name from the magic tag.
+ *
+ * @return bool Whether a magic-tag helper already performs output escaping.
+ */
+function pods_magic_tag_is_escaping_helper( $helper_name ) {
+	if ( ! is_string( $helper_name ) || '' === $helper_name ) {
+		return false;
+	}
+
+	$normalized = ltrim( strtolower( trim( $helper_name ) ), '\\' );
+
+	$escaping = [
+		'esc_attr',
+		'esc_html',
+		'esc_js',
+		'esc_url',
+		'htmlspecialchars',
+		'htmlentities',
+	];
+
+	return in_array( $normalized, $escaping, true );
+}
+
+/**
+ * Replace Pods magic tags with context-aware defaults for quoted HTML attributes.
+ *
+ * Only quote segments that look like HTML attribute values (preceded by `=`) are
+ * treated as attribute context. Bare apostrophes in prose are ignored so they do
+ * not swallow large template regions. Magic tags inside attribute values receive
+ * $in_attr_helper (default: esc_attr). Bare tags receive an empty default helper.
+ *
+ * @since 3.3.9.3
+ *
+ * @param string   $code           Template/content containing `{@...}` tags.
+ * @param callable $callback       Callback `( string $tag_inner, string $default_helper ): string`.
+ *                                 `$tag_inner` is the content inside `{@...}` (no braces).
+ * @param string   $in_attr_helper Default helper name for tags inside quotes.
+ *
+ * @return string
+ */
+function pods_magic_tags_replace_callback( $code, $callback, $in_attr_helper = 'esc_attr' ) {
+	if ( ! is_string( $code ) || '' === $code || ! is_callable( $callback ) ) {
+		return $code;
+	}
+
+	// Match HTML attribute values (="..." / ='...') first, then bare magic tags.
+	// Do not treat English apostrophes as string delimiters.
+	$regex = '/(=\s*)("(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\')|{@(.*?)}/s';
+
+	$replace_attr_or_tag = static function ( $matched ) use ( $callback, $in_attr_helper ) {
+		$text = $matched[0];
+
+		// Bare magic tag outside an HTML attribute value.
+		if ( isset( $text[0] ) && '{' === $text[0] ) {
+			return (string) call_user_func( $callback, isset( $matched[3] ) ? $matched[3] : '', '' );
+		}
+
+		// Attribute assignment prefix (e.g. `=` or `= `) plus the quoted value.
+		$prefix = isset( $matched[1] ) ? $matched[1] : '';
+		$quoted = isset( $matched[2] ) ? $matched[2] : '';
+
+		if ( '' === $quoted || false === strpos( $quoted, '{@' ) ) {
+			return $prefix . $quoted;
+		}
+
+		$quote = $quoted[0];
+		$inner = substr( $quoted, 1, -1 );
+
+		$inner = preg_replace_callback(
+			'/{@(.*?)}/s',
+			static function ( $tag ) use ( $callback, $in_attr_helper ) {
+				return (string) call_user_func( $callback, isset( $tag[1] ) ? $tag[1] : '', $in_attr_helper );
+			},
+			$inner
+		);
+
+		if ( null === $inner ) {
+			$inner = substr( $quoted, 1, -1 );
+		}
+
+		return $prefix . $quote . $inner . $quote;
+	};
+
+	$result = preg_replace_callback( $regex, $replace_attr_or_tag, $code );
+
+	/*
+	 * If attribute-aware PCRE fails (e.g. resource limit), return the original template.
+	 * Do not fall back to bare-tag replacement without attribute context — that can skip
+	 * esc_attr and enable XSS for tags that sit inside HTML attributes.
+	 */
+	if ( null === $result ) {
+		return $code;
+	}
+
+	return $result;
+}
+
+/**
  * Evaluate tags like magic tags but through pods_v and sanitize for SQL with an empty double quote if needed.
  *
  * @since 2.7.23
  *
- * @param string|array|object $tags String to be evaluated.
- * @param array               $args {
+ * @param string|array $statement String to be evaluated.
+ * @param array        $args {
  *     Function arguments.
+ *
+ *     @type bool       $sql             Whether to escape for SQL, this overrides the sanitize argument.
  *     @type bool       $sanitize        Whether to sanitize.
  *     @type null|mixed $fallback        The fallback value to use if not set, should already be sanitized.
  *     @type Pods       $pod             Pod to parse the tags through.
@@ -1668,54 +1802,56 @@ function pods_mb_substr( $string, $start, $length = null, $encoding = null ) {
  *
  * @see pods_evaluate_tag
  */
-function pods_evaluate_tags_sql( $tags, $args = array() ) {
-	// The temporary placeholder we will use.
-	$placeholder = '__PODS__TMP__EMPTY_VALUE__';
+function pods_evaluate_tags_sql( $statement, $args = array() ) {
+	if ( is_array( $statement ) ) {
+		foreach ( $statement as $k => $tag ) {
+			$statement[ $k ] = pods_evaluate_tags_sql( $tag, $args );
+		}
 
-	// Store and overwrite fallback argument.
-	$fallback = '""';
-	if ( isset( $args['fallback'] ) ) {
-		$fallback         = $args['fallback'];
-		$args['fallback'] = $placeholder;
+		return $statement;
 	}
 
-	$defaults = array(
-		'sanitize' => true,
-		'fallback' => $placeholder,
-	);
+	if ( ! is_string( $statement ) ) {
+		return '';
+	}
 
-	// Set default arguments to use.
-	$args = array_merge( $defaults, $args );
+	// Always turn off sanitization since we will prepare the statements.
+	$args['sanitize'] = false;
 
-	// Evaluate the magic tags.
-	$evaluated = pods_evaluate_tags( $tags, $args );
+	$keys = array();
+	$values = array();
 
-	$find = array(
-		'= ' . $placeholder,
-		'=' . $placeholder,
-		$placeholder,
-	);
+	if ( preg_match_all( '/{@(.*?)}/m', $statement, $matches ) ) {
+		foreach ( $matches[0] as $index => $full_tag ) {
+			$tag_args = $args;
 
-	$replace = array(
-		'= ' . $fallback,
-		'=' . $fallback,
-		'',
-	);
+			// Tags like {@get.foo} do not belong to the item, so they must not be resolved through the Pod.
+			if ( isset( $tag_args['pod'] ) && pods_tag_is_context_scoped( $matches[1][ $index ], $tag_args['pod'] ) ) {
+				unset( $tag_args['pod'] );
+			}
 
-	// Finish sanitizing the string so it is SQL-safe.
-	$sanitized = str_replace( $find, $replace, $evaluated );
+			$keys[]   = $full_tag;
+			$values[] = pods_evaluate_tag( $matches[1][ $index ], $tag_args );
+		}
+	}
+
+	$evaluated = pods_prepare_sql( $statement, $keys, $values );
+
+	if ( null === $evaluated ) {
+		$evaluated = '';
+	}
 
 	/**
 	 * Allow filtering the result of how we evaluate and sanitize the SQL.
 	 *
 	 * @since 2.7.23
 	 *
-	 * @param string              $sanitized The evaluated and sanitized string.
-	 * @param string              $evaluated The evaluated string.
-	 * @param string|array|object $tags      Original string to be evaluated.
-	 * @param array               $args      Additional function arguments.
+	 * @param string              $evaluated  The evaluated and sanitized string.
+	 * @param string              $deprecated Deprecated since 3.3.9.3, now it's the same as the first parameter.
+	 * @param string              $statement  Original string to be evaluated.
+	 * @param array               $args       Additional function arguments.
 	 */
-	return apply_filters( 'pods_evaluate_tags_sql', $sanitized, $evaluated, $tags, $args );
+	return (string) apply_filters( 'pods_evaluate_tags_sql', $evaluated, $evaluated, $statement, $args );
 }
 
 /**
@@ -1724,6 +1860,8 @@ function pods_evaluate_tags_sql( $tags, $args = array() ) {
  * @param string|array|object $tags String to be evaluated.
  * @param array               $args {
  *     Function arguments.
+ *
+ *     @type bool       $sql             Whether to escape for SQL, this overrides the sanitize argument.
  *     @type bool       $sanitize        Whether to sanitize.
  *     @type null|mixed $fallback        The fallback value to use if not set, should already be sanitized.
  *     @type Pods       $pod             Pod to parse the tags through.
@@ -1737,15 +1875,6 @@ function pods_evaluate_tags_sql( $tags, $args = array() ) {
  * @see pods_evaluate_tag
  */
 function pods_evaluate_tags( $tags, $args = array() ) {
-
-	// Back compat.
-	if ( ! is_array( $args ) ) {
-		$prev_args = array( 'tags', 'sanitize', 'fallback' );
-		$args      = func_get_args();
-		$args      = array_combine( array_slice( $prev_args, 0, count( $args ) ), $args );
-		unset( $args['tags'] );
-	}
-
 	if ( is_array( $tags ) ) {
 		foreach ( $tags as $k => $tag ) {
 			$tags[ $k ] = pods_evaluate_tags( $tag, $args );
@@ -1761,6 +1890,14 @@ function pods_evaluate_tags( $tags, $args = array() ) {
 		$tags = (object) pods_evaluate_tags( $tags, $args );
 
 		return $tags;
+	}
+
+	// Back compat.
+	if ( ! is_array( $args ) ) {
+		$prev_args = array( 'tags', 'sanitize', 'fallback' );
+		$args      = func_get_args();
+		$args      = array_combine( array_slice( $prev_args, 0, count( $args ) ), $args );
+		unset( $args['tags'] );
 	}
 
 	return preg_replace_callback(
@@ -1883,52 +2020,6 @@ function pods_tag_is_context_scoped( $tag, $pod = null ) {
 }
 
 /**
- * Evaluate magic tags, routing ambient-context tags away from the Pod object.
- *
- * Behaves like {@see pods_evaluate_tags()} except that any tag identified by
- * {@see pods_tag_is_context_scoped()} is evaluated without the `pod` argument, so
- * it reaches the general resolver with the caller's sanitize setting intact.
- *
- * @since 3.4.0
- *
- * @param string|array|object $tags The content to evaluate.
- * @param array               $args Arguments passed through to pods_evaluate_tag().
- *
- * @return string|array|object Evaluated content.
- */
-function pods_evaluate_tags_in_context( $tags, $args = array() ) {
-	if ( ! is_array( $args ) ) {
-		$args = array();
-	}
-
-	if ( is_array( $tags ) ) {
-		foreach ( $tags as $k => $tag ) {
-			$tags[ $k ] = pods_evaluate_tags_in_context( $tag, $args );
-		}
-
-		return $tags;
-	}
-
-	if ( is_object( $tags ) ) {
-		return (object) pods_evaluate_tags_in_context( get_object_vars( $tags ), $args );
-	}
-
-	$pod = isset( $args['pod'] ) ? $args['pod'] : null;
-
-	return preg_replace_callback(
-		'/({@(.*?)})/m',
-		static function ( $tag ) use ( $args, $pod ) {
-			if ( pods_tag_is_context_scoped( $tag, $pod ) ) {
-				unset( $args['pod'] );
-			}
-
-			return pods_evaluate_tag( $tag, $args );
-		},
-		(string) $tags
-	);
-}
-
-/**
  * Evaluate tag like magic tag but sanitized.
  *
  * @since 2.1
@@ -1961,6 +2052,7 @@ function pods_evaluate_tag_sanitized( $tag, $args = array() ) {
  * @param string|array $tag String to be evaluated.
  * @param array        $args {
  *     Function arguments.
+ *
  *     @type bool       $sanitize        Whether to sanitize.
  *     @type null|mixed $fallback        The fallback value to use if not set, should already be sanitized.
  *     @type bool|Pods  $pod             Pod to parse the tags through.
@@ -2007,6 +2099,8 @@ function pods_evaluate_tag( $tag, $args = array() ) {
 		$pod = pods();
 	}
 
+	$tag = trim( $tag, ' {@}' );
+
 	// Handle Pod fields.
 	// The Pod will call this function without Pod param if no field is found.
 	if ( $pod instanceof Pods ) {
@@ -2027,11 +2121,9 @@ function pods_evaluate_tag( $tag, $args = array() ) {
 		return $value;
 	}
 
-	$tag = trim( $tag, ' {@}' );
 	$tag = explode( ',', $tag );
 	$tag = pods_trim( $tag );
 
-	$value  = '';
 	$helper = isset( $tag[1] ) ? $tag[1] : null;
 	$before = isset( $tag[2] ) ? $tag[2] : '';
 	$after  = isset( $tag[3] ) ? $tag[3] : '';
@@ -2135,6 +2227,153 @@ function pods_evaluate_tag( $tag, $args = array() ) {
 	}
 
 	return $before . $value . $after;
+}
+
+/**
+ * Prepare SQL statement for a list of key/value pairs.
+ *
+ * Primarily used with pods_evaluate_tags_sql() to prepare the evaluated tags for SQL.
+ *
+ * @since 3.3.9.3
+ *
+ * @param string $statement The SQL statement to prepare for.
+ * @param array  $keys      The keys to replace with prepared types.
+ * @param array  $values    The values to prepare. Should be provided in the same exact order as $keys.
+ *
+ * @return string|null The prepared SQL statement for a list of key/value pairs, or null if failed.
+ */
+function pods_prepare_sql( $statement, $keys, $values ) {
+	global $wpdb;
+
+	if ( empty( $keys ) || empty( $values ) ) {
+		return $statement;
+	}
+
+	$keys   = array_values( $keys );
+	$values = array_values( $values );
+
+	$original_statement = $statement;
+
+	// Escape literal percent signs so prepare() does not treat them as placeholders.
+	$statement = str_replace( '%', '%%', $statement );
+	$keys      = str_replace( '%', '%%', $keys );
+
+	$tags_regex = implode( '|', array_map( static function ( $key ) {
+		return preg_quote( $key, '/' );
+	}, $keys ) );
+
+	/*
+	 * Regex pattern for matching quoted string literals and bare tags. The pattern is a combination of three parts:
+	 *
+	 * 1. '(?:[^'\\]|\\.|'')*'  A single quoted SQL string literal. The contents can be any character except
+	 *                          a quote or backslash, a backslash escape (\'), or a doubled quote ('').
+	 * 2. "(?:[^"\\]|\\.|"")*"  The same thing for a double quoted string literal.
+	 * 3. {@tag}|{@other.tag}   Any of the tags themselves (escaped with preg_quote), which only match
+	 *                          when they are NOT inside a quoted string literal (bare tags).
+	 *
+	 * Because quoted literals are matched first and as a whole, a tag inside quotes is handled with its
+	 * surrounding string, so we never add a second set of quotes. The "s" flag lets literals span lines.
+	 *
+	 * Examples with the tag {@user.user_login}:
+	 *
+	 * - `t.user_login = {@user.user_login}`          matches `{@user.user_login}` (bare tag).
+	 * - `t.user_login = '{@user.user_login}'`        matches `'{@user.user_login}'` (single quoted literal).
+	 * - `t.user_login = "{@user.user_login}"`        matches `"{@user.user_login}"` (double quoted literal).
+	 * - `t.name LIKE '%{@user.user_login}%'`         matches `'%{@user.user_login}%'` (literal with wildcards).
+	 * - `t.a = 'it''s' AND t.b = {@user.user_login}` matches `'it''s'` (valid SQL, double quoted for escaping, literal without tags, left as is)
+	 *                                                and then `{@user.user_login}` (bare tag).
+	 *
+	 * Using PHP nowdoc so the pattern is raw and doesn't make it difficult to read with the PHP string escaping.
+	 */
+	$quoted_literals_pattern = <<<'PATTERN'
+	'(?:[^'\\]|\\.|'')*'|"(?:[^"\\]|\\.|"")*"
+	PATTERN;
+
+	$regex = '/' . $quoted_literals_pattern . '|' . $tags_regex . '/s';
+
+	$prepare_values = [];
+
+	$statement_with_prepare_types = preg_replace_callback(
+		$regex,
+		static function ( $matched ) use ( $keys, $values, $tags_regex, &$prepare_values ) {
+			$text = $matched[0];
+
+			// Bare tag.
+			if ( ! in_array( $text[0], array( '\'', '"' ), true ) ) {
+				$index = array_search( $text, $keys, true );
+
+				if ( false === $index ) {
+					return $text;
+				}
+
+				$value = $values[ $index ];
+
+				$prepare_values[] = $value;
+
+				if ( is_float( $value ) ) {
+					return '%f';
+				}
+
+				if (
+					is_int( $value )
+					|| (
+						is_string( $value )
+						&& is_numeric( $value )
+						&& (string) (int) $value === $value
+					)
+				) {
+					return '%d';
+				}
+
+				return '%s';
+			}
+
+			$inner = substr( $text, 1, -1 );
+
+			// @todo Add a comment here to explain
+			if ( ! preg_match( '/' . $tags_regex . '/', $inner ) ) {
+				return $text;
+			}
+
+			// Build the whole literal as one string value so wpdb handles the quoting, including LIKE patterns.
+			$parts = preg_split( '/(' . $tags_regex . ')/', $inner, -1, PREG_SPLIT_DELIM_CAPTURE );
+			$built = '';
+
+			foreach ( $parts as $i => $part ) {
+				if ( 0 === $i % 2 ) {
+					$built .= str_replace( '%%', '%', $part );
+
+					continue;
+				}
+
+				$index = array_search( $part, $keys, true );
+
+				if ( false === $index ) {
+					$built .= $part;
+				} else {
+					$built .= (string) $values[ $index ];
+				}
+			}
+
+			$prepare_values[] = $built;
+
+			return '%s';
+		},
+		$statement
+	);
+
+	if ( empty( $prepare_values ) ) {
+		return $original_statement;
+	}
+
+	$prepared = $wpdb->prepare( $statement_with_prepare_types, $prepare_values ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+
+	if ( ! is_string( $prepared ) ) {
+		return null;
+	}
+
+	// prepare() swaps literal percent signs for a placeholder escape that query() normally reverts.
+	return $wpdb->remove_placeholder_escape( $prepared );
 }
 
 /**

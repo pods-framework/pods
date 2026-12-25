@@ -93,6 +93,7 @@ class PodsField_WYSIWYG extends PodsField {
 						'label'   => __( 'Trim extra whitespace before/after contents', 'pods' ),
 						'default' => 1,
 						'type'    => 'boolean',
+						'help'    => __( 'Remove leading and trailing whitespace from the field value. If no HTML tags are allowed, the value is always trimmed when using an official WordPress function to remove HTML tags.', 'pods' ),
 					],
 					static::$type . '_trim_lines'       => [
 						'label'   => __( 'Trim whitespace at the end of lines', 'pods' ),
@@ -112,7 +113,7 @@ class PodsField_WYSIWYG extends PodsField {
 					static::$type . '_sanitize_html'    => [
 						'label'      => __( 'Sanitize HTML', 'pods' ),
 						'default'    => 1,
-						'help'       => __( 'This sanitizes things like script tags and other content not normally allowed in WordPress content. Disable this only if you trust users who will have access to enter content into this field.', 'pods' ),
+						'help'       => __( 'This sanitizes things like script tags and other content not normally allowed in WordPress content. It applies when HTML is allowed (or when output is sanitized directly). Disable this only if you trust users who will have access to enter content into this field.', 'pods' ),
 						'type'       => 'boolean',
 						'dependency' => true,
 					],
@@ -168,7 +169,7 @@ class PodsField_WYSIWYG extends PodsField {
 				'label'   => __( 'Allowed HTML Tags', 'pods' ),
 				'default' => '',
 				'type'    => 'text',
-				'help'    => __( 'Format: strong em a ul ol li b i', 'pods' ),
+				'help'    => __( 'Format: strong em a ul ol li b i. Leave empty to allow WordPress default tags via kses sanitization.', 'pods' ),
 			],
 		];
 
@@ -189,7 +190,7 @@ class PodsField_WYSIWYG extends PodsField {
 	 * {@inheritdoc}
 	 */
 	public function display( $value = null, $name = null, $options = null, $pod = null, $id = null ) {
-		$value = $this->strip_html( $value, $options );
+		$options = $this->normalize_options( $options );
 
 		/**
 		 * Allow filtering of the display value for the WYSIWYG field type before it's processed.
@@ -207,10 +208,9 @@ class PodsField_WYSIWYG extends PodsField {
 		 */
 		$value = apply_filters( 'pods_form_ui_field_wysiwyg_display_value_pre_process', $value, static::$type, $name, $options, $pod, $id );
 
-		$value = $this->strip_shortcodes( $value, $options );
-		$value = $this->trim_whitespace( $value, $options );
+		$value = $this->strip_and_trim( $value, $options );
 
-		if ( 1 === (int) pods_v( static::$type . '_oembed', $options, 0 ) ) {
+		if ( 1 === (int) pods_v( static::$type . '_oembed', $options ) ) {
 			$post_temp = false;
 
 			// Workaround for WP_Embed since it needs a $post to work from
@@ -235,20 +235,20 @@ class PodsField_WYSIWYG extends PodsField {
 			}
 		}//end if
 
-		if ( 1 === (int) pods_v( static::$type . '_wptexturize', $options, 1 ) ) {
+		if ( 1 === (int) pods_v( static::$type . '_wptexturize', $options ) ) {
 			$value = wptexturize( $value );
 		}
 
-		if ( 1 === (int) pods_v( static::$type . '_convert_chars', $options, 1 ) ) {
+		if ( 1 === (int) pods_v( static::$type . '_convert_chars', $options ) ) {
 			$value = convert_chars( $value );
 		}
 
-		if ( 1 === (int) pods_v( static::$type . '_wpautop', $options, 1 ) ) {
+		if ( 1 === (int) pods_v( static::$type . '_wpautop', $options ) ) {
 			$value = wpautop( $value );
 		}
 
-		if ( 1 === (int) pods_v( static::$type . '_allow_shortcode', $options, 0 ) ) {
-			if ( 1 === (int) pods_v( static::$type . '_wpautop', $options, 1 ) ) {
+		if ( 1 === (int) pods_v( static::$type . '_allow_shortcode', $options ) ) {
+			if ( 1 === (int) pods_v( static::$type . '_wpautop', $options ) ) {
 				$value = shortcode_unautop( $value );
 			}
 
@@ -406,11 +406,10 @@ class PodsField_WYSIWYG extends PodsField {
 	 * {@inheritdoc}
 	 */
 	public function pre_save( $value, $id = null, $name = null, $options = null, $fields = null, $pod = null, $params = null ) {
-		$value = $this->strip_html( $value, $options );
-		$value = $this->strip_shortcodes( $value, $options );
-		$value = $this->trim_whitespace( $value, $options );
+		$options = $this->normalize_options( $options );
+		$value   = $this->strip_and_trim( $value, $options );
 
-		$length = (int) pods_v( static::$type . '_max_length', $options, 0 );
+		$length = (int) pods_v( static::$type . '_max_length', $options );
 
 		if ( 0 < $length && $length < pods_mb_strlen( $value ) ) {
 			$value = pods_mb_substr( $value, 0, $length );
@@ -423,9 +422,7 @@ class PodsField_WYSIWYG extends PodsField {
 	 * {@inheritdoc}
 	 */
 	public function ui( $id, $value, $name = null, $options = null, $fields = null, $pod = null ) {
-		$value = $this->strip_html( $value, $options );
-		$value = $this->strip_shortcodes( $value, $options );
-		$value = $this->trim_whitespace( $value, $options );
+		$value = $this->strip_and_trim( $value, $options );
 
 		$value = wp_trim_words( $value );
 
@@ -436,16 +433,18 @@ class PodsField_WYSIWYG extends PodsField {
 	 * {@inheritdoc}
 	 */
 	public function strip_html( $value, $options = null ) {
+		$options = $this->normalize_options( $options );
 
-		$options = ( is_array( $options ) || is_object( $options ) ) ? $options : (array) $options;
+		if ( is_array( $value ) ) {
+			foreach ( $value as $k => $v ) {
+				$value[ $k ] = $this->strip_html( $v, $options );
+			}
+
+			return $value;
+		}
 
 		// Allow HTML tags on this field type, but it relies on the wysiwyg_allowed_html_tags option in the parent method.
 		$options[ static::$type . '_allow_html' ] = 1;
-
-		// If not set, use the default.
-		if ( ! isset( $options[ static::$type . '_sanitize_html' ] ) ) {
-			$options[ static::$type . '_sanitize_html' ] = 1;
-		}
 
 		return parent::strip_html( $value, $options );
 	}

@@ -48,6 +48,8 @@ class IfTest extends Pods_UnitTestCase {
 			return do_shortcode( $content );
 		} );
 
+		pods_doing_template( true );
+
 		$api = pods_api();
 
 		$this->pod_id = $api->save_pod( array(
@@ -106,6 +108,8 @@ class IfTest extends Pods_UnitTestCase {
 		if ( shortcode_exists( 'test_if_recurse' ) ) {
 			remove_shortcode( 'test_if_recurse' );
 		}
+
+		pods_doing_template( false );
 
 		$this->pod_id = null;
 		$this->pod    = null;

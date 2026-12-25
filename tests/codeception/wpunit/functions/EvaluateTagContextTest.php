@@ -15,7 +15,7 @@ use Pods_Unit_Tests\Pods_UnitTestCase;
  * @group  pods-magic-tags
  * @group  pods-issue-7406
  * @covers ::pods_tag_is_context_scoped
- * @covers ::pods_evaluate_tags_in_context
+ * @covers ::pods_evaluate_tags_sql
  */
 class EvaluateTagContextTest extends Pods_UnitTestCase {
 
@@ -125,11 +125,10 @@ class EvaluateTagContextTest extends Pods_UnitTestCase {
 
 		$pod = pods( 'ctx_tag_pod_2' );
 
-		$result = pods_evaluate_tags_in_context(
+		$result = pods_evaluate_tags_sql(
 			'`t`.`id` = {@get.evil}',
 			[
-				'sanitize' => true,
-				'pod'      => $pod,
+				'pod' => $pod,
 			]
 		);
 
@@ -158,14 +157,13 @@ class EvaluateTagContextTest extends Pods_UnitTestCase {
 
 		$pod = pods( 'ctx_tag_pod_3' );
 
-		$result = pods_evaluate_tags_in_context(
+		$result = pods_evaluate_tags_sql(
 			'value = {@get.foo}',
 			[
-				'sanitize' => true,
-				'pod'      => $pod,
+				'pod' => $pod,
 			]
 		);
 
-		$this->assertSame( 'value = bar', $result );
+		$this->assertSame( "value = 'bar'", $result );
 	}
 }

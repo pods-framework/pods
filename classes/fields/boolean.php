@@ -238,7 +238,7 @@ class PodsField_Boolean extends PodsField {
 			$value = 1;
 		} else {
 			// Validate: 1, "1", true, "true", "on", and "yes" as 1, all others are 0.
-			$value = (int) filter_var( $value, FILTER_VALIDATE_BOOLEAN );
+			$value = (int) pods_is_truthy( $value );
 		}
 
 		return $value;

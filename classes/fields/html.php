@@ -63,6 +63,7 @@ class PodsField_HTML extends PodsField {
 						'label'   => __( 'Trim extra whitespace before/after contents', 'pods' ),
 						'default' => 1,
 						'type'    => 'boolean',
+						'help'    => __( 'Remove leading and trailing whitespace from the field value. If no HTML tags are allowed, the value is always trimmed when using an official WordPress function to remove HTML tags.', 'pods' ),
 					],
 					static::$type . '_trim_lines'       => [
 						'label'   => __( 'Trim whitespace at the end of lines', 'pods' ),
@@ -166,39 +167,38 @@ class PodsField_HTML extends PodsField {
 	 * {@inheritdoc}
 	 */
 	public function display( $value = null, $name = null, $options = null, $pod = null, $id = null ) {
+		$options = $this->normalize_options( $options );
+
 		// Support passing html_content into the options for custom HTML option layouts.
 		if ( in_array( $value, [ '', null ], true ) ) {
 			$value = pods_v( static::$type . '_content', $options, '' );
 		}
 
-		if ( $options ) {
-			$options[ static::$type . '_allow_html' ] = 1;
-		}
+		// HTML content fields always allow HTML.
+		$options[ static::$type . '_allow_html' ] = 1;
 
-		$value = $this->strip_html( $value, $options );
-		$value = $this->strip_shortcodes( $value, $options );
-		$value = $this->trim_whitespace( $value, $options );
+		$value = $this->strip_and_trim( $value, $options );
 
-		if ( 1 === (int) pods_v( static::$type . '_oembed', $options, 0 ) ) {
+		if ( 1 === (int) pods_v( static::$type . '_oembed', $options ) ) {
 			$embed = $GLOBALS['wp_embed'];
 			$value = $embed->run_shortcode( $value );
 			$value = $embed->autoembed( $value );
 		}
 
-		if ( 1 === (int) pods_v( static::$type . '_wptexturize', $options, 1 ) ) {
+		if ( 1 === (int) pods_v( static::$type . '_wptexturize', $options ) ) {
 			$value = wptexturize( $value );
 		}
 
-		if ( 1 === (int) pods_v( static::$type . '_convert_chars', $options, 1 ) ) {
+		if ( 1 === (int) pods_v( static::$type . '_convert_chars', $options ) ) {
 			$value = convert_chars( $value );
 		}
 
-		if ( 1 === (int) pods_v( static::$type . '_wpautop', $options, 1 ) ) {
+		if ( 1 === (int) pods_v( static::$type . '_wpautop', $options ) ) {
 			$value = wpautop( $value );
 		}
 
-		if ( 1 === (int) pods_v( static::$type . '_allow_shortcode', $options, 0 ) ) {
-			if ( 1 === (int) pods_v( static::$type . '_wpautop', $options, 1 ) ) {
+		if ( 1 === (int) pods_v( static::$type . '_allow_shortcode', $options ) ) {
+			if ( 1 === (int) pods_v( static::$type . '_wpautop', $options ) ) {
 				$value = shortcode_unautop( $value );
 			}
 
@@ -212,13 +212,12 @@ class PodsField_HTML extends PodsField {
 	 * {@inheritdoc}
 	 */
 	public function ui( $id, $value, $name = null, $options = null, $fields = null, $pod = null ) {
-		if ( $options ) {
-			$options[ static::$type . '_allow_html' ] = 1;
-		}
+		$options = $this->normalize_options( $options );
 
-		$value = $this->strip_html( $value, $options );
-		$value = $this->strip_shortcodes( $value, $options );
-		$value = $this->trim_whitespace( $value, $options );
+		// HTML content fields always allow HTML.
+		$options[ static::$type . '_allow_html' ] = 1;
+
+		$value = $this->strip_and_trim( $value, $options );
 
 		return wp_trim_words( $value );
 	}

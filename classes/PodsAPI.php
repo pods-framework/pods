@@ -793,7 +793,7 @@ class PodsAPI {
 	 *
 	 * @param string  $object  The pod type to look for, possible values: post_type, user, comment, taxonomy
 	 * @param array   $pod     Array of Pod data
-	 * @param boolean $refresh Whether to force refresh the information
+	 * @param bool $refresh Whether to force refresh the information
 	 *
 	 * @return array Array of fields
 	 *
@@ -1923,7 +1923,7 @@ class PodsAPI {
 		}
 
 		// Blank out fields and options for AJAX calls (everything should be sent to it for a full overwrite)
-		if ( ( defined( 'DOING_AJAX' ) && DOING_AJAX ) || $params->overwrite ) {
+		if ( ( wp_doing_ajax() ) || $params->overwrite ) {
 			$pod['groups'] = [];
 		}
 
@@ -2206,6 +2206,8 @@ class PodsAPI {
 			];
 		}
 
+		$pod = $this->sanitize_object_settings_for_user( $pod );
+
 		/**
 		 * Allow filtering the Pod config data before saving the options.
 		 *
@@ -2460,7 +2462,7 @@ class PodsAPI {
 			}
 		}
 
-		if ( $fields_to_save || ( defined( 'DOING_AJAX' ) && DOING_AJAX ) || ! empty( $params->overwrite ) ) {
+		if ( $fields_to_save || ( wp_doing_ajax() ) || ! empty( $params->overwrite ) ) {
 			$saved_field_ids = [];
 
 			$fields_to_save = $fields_to_save;
@@ -2621,7 +2623,7 @@ class PodsAPI {
 	 * @param array   $pod                    The pod configuration.
 	 * @param array   $fields                 The list of fields on the pod.
 	 * @param array   $old_info               The old information to reference.
-	 * @param boolean $overwrite_table_schema Whether to overwrite the table schema if it exists already.
+	 * @param bool $overwrite_table_schema Whether to overwrite the table schema if it exists already.
 	 *
 	 * @return bool|WP_Error True if the schema changes were handled, false or an error if it failed to create/update.
 	 *
@@ -3253,7 +3255,8 @@ class PodsAPI {
 		$params->is_new    = isset( $params->is_new ) ? (bool) $params->is_new : false;
 		$params->overwrite = isset( $params->overwrite ) ? (bool) $params->overwrite : false;
 
-		$reserved_keywords = pods_reserved_keywords( 'wp-post' );
+		$reserved_keywords_post = pods_reserved_keywords( 'wp-post' );
+		$reserved_keywords_user = pods_reserved_keywords( 'wp-user' );
 
 		if ( isset( $params->name ) ) {
 			$params->name = pods_clean_name( $params->name, true, 'meta' !== $pod['storage'] );
@@ -3392,11 +3395,19 @@ class PodsAPI {
 				}
 
 				if (
-					in_array( $field['name'], $reserved_keywords, true )
+					in_array( $field['name'], $reserved_keywords_post, true )
 					&& (
 						! $is_act
 						|| ! in_array( $field['name'], $act_safe_keywords, true )
 					)
+				) {
+					// translators: %s is the field name.
+					return pods_error( sprintf( __( '%s is reserved for internal WordPress or Pods usage, please try a different name', 'pods' ), $field['name'] ), $this );
+				}
+
+				if (
+					'user' === $pod['type']
+					&& in_array( $field['name'], $reserved_keywords_user, true )
 				) {
 					// translators: %s is the field name.
 					return pods_error( sprintf( __( '%s is reserved for internal WordPress or Pods usage, please try a different name', 'pods' ), $field['name'] ), $this );
@@ -3455,6 +3466,25 @@ class PodsAPI {
 				$field['group'] = $group->get_id();
 			} elseif ( $new_group ) {
 				$field['group'] = $new_group->get_id();
+			}
+
+			if (
+				in_array( $field['name'], $reserved_keywords_post, true )
+				&& (
+					! $is_act
+					|| ! in_array( $field['name'], $act_safe_keywords, true )
+				)
+			) {
+				// translators: %s is the field name.
+				return pods_error( sprintf( __( '%s is reserved for internal WordPress or Pods usage, please try a different name', 'pods' ), $field['name'] ), $this );
+			}
+
+			if (
+				'user' === $pod['type']
+				&& in_array( $field['name'], $reserved_keywords_user, true )
+			) {
+				// translators: %s is the field name.
+				return pods_error( sprintf( __( '%s is reserved for internal WordPress or Pods usage, please try a different name', 'pods' ), $field['name'] ), $this );
 			}
 		}
 
@@ -3572,6 +3602,8 @@ class PodsAPI {
 			$field[ $o ] = $v;
 		}
 
+		$field = $this->sanitize_object_settings_for_user( $field );
+
 		// Check for strict mode (default: strict).
 		$strict_mode = ! defined( 'PODS_FIELD_STRICT' ) || PODS_FIELD_STRICT;
 
@@ -3601,7 +3633,7 @@ class PodsAPI {
 			}
 
 			if (
-				in_array( $field['name'], $reserved_keywords, true )
+				in_array( $field['name'], $reserved_keywords_post, true )
 				&& (
 					! $is_act
 					|| ! in_array( $field['name'], $act_safe_keywords, true )
@@ -4978,10 +5010,10 @@ class PodsAPI {
 		$custom_data   = [];
 		$custom_fields = [];
 
-		$is_process_form = in_array( $params->from, [
-			'process_form',
-			'process_form_meta',
-		], true );
+		$is_process_form = ! empty( $params->from ) && in_array( $params->from, [
+				'process_form',
+				'process_form_meta',
+			], true );
 
 		// Find the active fields (loop through $params->data to retain order)
 		if ( ! empty( $params->data ) && is_array( $params->data ) ) {
@@ -5075,7 +5107,8 @@ class PodsAPI {
 						$field_options = pods_v( 'options', $field_options, $field_options, true );
 					}
 
-					$value = PodsForm::default_value( pods_v( $field, 'post' ), $field_data['type'], $field, $field_options, $pod, $params->id );
+					// Only apply configured defaults; values must come from $params->data.
+					$value = PodsForm::default_value( null, $field_data['type'], $field, $field_options, $pod, $params->id );
 
 					if ( null !== $value && '' !== $value && false !== $value ) {
 						$fields[ $field ]['value'] = $value;
@@ -5102,7 +5135,8 @@ class PodsAPI {
 						$field_options = pods_v( 'options', $field_options, $field_options, true );
 					}
 
-					$value = PodsForm::default_value( pods_v( $field, 'post' ), $field_data['type'], $field, $field_options, $pod, $params->id );
+					// Only apply configured defaults; values must come from $params->data.
+					$value = PodsForm::default_value( null, $field_data['type'], $field, $field_options, $pod, $params->id );
 
 					if ( null !== $value && '' !== $value && false !== $value ) {
 						$object_fields[ $field ]['value'] = $value;
@@ -5188,7 +5222,8 @@ class PodsAPI {
 					$field_options = pods_v( 'options', $field_options, $field_options, true );
 				}
 
-				$value = PodsForm::default_value( pods_v( $field, 'post' ), $field_data['type'], $field, $field_options, $pod, $params->id );
+				// Only apply configured defaults; values must come from $params->data.
+				$value = PodsForm::default_value( null, $field_data['type'], $field, $field_options, $pod, $params->id );
 
 				if ( null !== $value && '' !== $value && false !== $value ) {
 					$fields[ $field ]['value'] = $value;
@@ -5351,51 +5386,62 @@ class PodsAPI {
 				&& $options->is_repeatable()
 			);
 
-			// WPML AJAX compatibility
-			if (
-				is_admin()
-				&& (
+			// WPML AJAX compatibility: relax unique/required only with a verified WPML nonce.
+			$is_wpml_ajax = false;
+
+			if ( is_admin() ) {
+				$icl_nonce = pods_v( '_icl_nonce', 'post', '' );
+
+				if (
 					'wpml_save_job_ajax' === pods_v( 'action', 'post' )
-					|| (
-						isset( $_GET['page'], $_POST['icl_ajx_action'], $_POST['_icl_nonce'] ) // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-						&& false !== strpos( pods_v( 'page', 'get', '' ), '/menu/languages.php' )
-						&& wp_verify_nonce( pods_v( '_icl_nonce', 'post', '' ), pods_v( 'icl_ajx_action', 'post', '' ) . '_nonce' )
-					)
-				)
-			) {
+					&& $icl_nonce
+					&& wp_verify_nonce( $icl_nonce, 'wpml_save_job_ajax_nonce' )
+				) {
+					$is_wpml_ajax = true;
+				} elseif (
+					isset( $_GET['page'], $_POST['icl_ajx_action'], $_POST['_icl_nonce'] ) // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.NonceVerification.Missing
+					&& false !== strpos( pods_v( 'page', 'get', '' ), '/menu/languages.php' )
+					&& wp_verify_nonce( $icl_nonce, pods_v( 'icl_ajx_action', 'post', '' ) . '_nonce' )
+				) {
+					$is_wpml_ajax = true;
+				}
+			}
+
+			if ( $is_wpml_ajax ) {
 				$options['unique']            = 0;
 				$fields[ $field ]['unique']   = 0;
 				$options['required']          = 0;
 				$fields[ $field ]['required'] = 0;
-			} else {
-				if ( $is_multi_repeatable_field ) {
-					$validate = true;
+			}
 
-					// Handle repeatable field values (if an array was sent).
-					foreach ( $value as $repeatable_value ) {
-						// Validate value.
-						$validate = $this->handle_field_validation( $repeatable_value, $field, $object_fields, $fields, $pod, $params );
+			// Always run field validation (including capability checks).
+			if ( $is_multi_repeatable_field ) {
+				$validate = true;
 
-						// Maybe pass $validate to the logic later to show error message.
-						if ( true !== $validate ) {
-							break;
-						}
+				// Handle repeatable field values (if an array was sent).
+				foreach ( $value as $repeatable_value ) {
+					// Validate value.
+					$validate = $this->handle_field_validation( $repeatable_value, $field, $object_fields, $fields, $pod, $params );
+
+					// Maybe pass $validate to the logic later to show error message.
+					if ( true !== $validate ) {
+						break;
 					}
-				} else {
-					// Validate value
-					$validate = $this->handle_field_validation( $value, $field, $object_fields, $fields, $pod, $params );
 				}
+			} else {
+				// Validate value
+				$validate = $this->handle_field_validation( $value, $field, $object_fields, $fields, $pod, $params );
+			}
 
-				if ( false === $validate ) {
-					// translators: %s is the field label.
-					$validate = sprintf( __( 'There was an issue validating the field %s', 'pods' ), $field_data['label'] );
-				} elseif ( true !== $validate ) {
-					$validate = (array) $validate;
-				}
+			if ( false === $validate ) {
+				// translators: %s is the field label.
+				$validate = sprintf( __( 'There was an issue validating the field %s', 'pods' ), $field_data['label'] );
+			} elseif ( true !== $validate ) {
+				$validate = (array) $validate;
+			}
 
-				if ( ! is_bool( $validate ) && ! empty( $validate ) ) {
-					return pods_error( $validate, $error_mode );
-				}
+			if ( ! is_bool( $validate ) && ! empty( $validate ) ) {
+				return pods_error( $validate, $error_mode );
 			}
 
 			$merged_fields = pods_config_merge_fields( $fields, $object_fields );
@@ -5485,7 +5531,8 @@ class PodsAPI {
 						$pick_limit = 1;
 					}
 
-					if ( 'custom-simple' === pods_v( 'pick_object', $field_data ) ) {
+					// Allow only submitted values for all simple pick objects.
+					if ( in_array( pods_v( 'pick_object', $field_data ), $simple_tableless_objects, true ) ) {
 						$custom = PodsForm::field_method( $field_data['type'], 'data', $field_data['name'], $value, $field_data, $pod, $params->id, false );
 
 						if ( empty( $value ) || empty( $custom ) ) {
@@ -5946,6 +5993,63 @@ class PodsAPI {
 	}
 
 	/**
+	 * Sanitize pod/field settings for users without unfiltered_html.
+	 *
+	 * @since 3.3.9.3
+	 *
+	 * @param array|\Pods\Whatsit\Pod|\Pods\Whatsit\Field $object Pod/field settings.
+	 *
+	 * @return array|\Pods\Whatsit\Pod|\Pods\Whatsit\Field Sanitized pod/field settings.
+	 */
+	public function sanitize_object_settings_for_user( $object ) {
+		if ( current_user_can( 'unfiltered_html' ) ) {
+			return $object;
+		}
+
+		$text_keys = [
+			'label',
+			'description',
+			'help',
+			'placeholder',
+			'html_content',
+			'heading_content',
+		];
+
+		foreach ( $text_keys as $text_key ) {
+			if ( isset( $object[ $text_key ] ) && is_string( $object[ $text_key ] ) ) {
+				$object[ $text_key ] = wp_kses_post( $object[ $text_key ] );
+			}
+		}
+
+		if ( isset( $object['attributes'] ) && is_array( $object['attributes'] ) ) {
+			$safe_attributes = [];
+
+			foreach ( $object['attributes'] as $attribute => $value ) {
+				$attribute = (string) $attribute;
+
+				/*
+				 * Disallow event handler attributes and inline styles on saved field attributes.
+				 */
+				if ( 0 === stripos( $attribute, 'on' ) || 'style' === strtolower( $attribute ) ) {
+					continue;
+				}
+
+				if ( 'class' === $attribute ) {
+					$value = pods_enforce_safe_class( is_string( $value ) ? $value : null );
+				} elseif ( 'id' === $attribute ) {
+					$value = pods_enforce_safe_id( is_string( $value ) ? $value : null );
+				}
+
+				$safe_attributes[ $attribute ] = $value;
+			}
+
+			$object['attributes'] = $safe_attributes;
+		}
+
+		return $object;
+	}
+
+	/**
 	 * Prepare tableless (file/relationship) data to be saved.
 	 *
 	 * @since 2.8.22
@@ -6140,7 +6244,7 @@ class PodsAPI {
 						 *
 						 * @since 2.3.19
 						 */
-						$tag_data = apply_filters( 'pods_api_save_pod_item_taggable_data', $tag_data, $v, $search_data, $field, $pieces );
+						$tag_data = apply_filters( 'pods_api_save_pod_item_taggable_data', $tag_data, (int) $v, $search_data, $field, $pieces );
 
 						// Save $v to a new item on related object
 						$v = $search_data->add( $tag_data );
@@ -6729,8 +6833,6 @@ class PodsAPI {
 			);
 		}
 
-		unset( $group['id'] );
-
 		if ( isset( $params->new_name ) ) {
 			$group['name'] = $params->new_name;
 		}
@@ -7125,11 +7227,13 @@ class PodsAPI {
 
 		// If in rest, check if this pod can be exposed
 		if ( 'rest' === $context ) {
-			$read_all = (int) pods_v( 'read_all', $pod->pod_data, 0 );
-
-			if ( 1 === $read_all ) {
-				$show_in_rest = true;
-			}
+			$show_in_rest = (
+				pods_v_bool( 'read_all', $pod->pod_data )
+				&& (
+					! pods_v_bool( 'read_all_access', $pod->pod_data )
+					|| PodsRESTFields::is_rest_authenticated()
+				)
+			);
 		}
 
 		foreach ( $fields as $k => $field ) {
@@ -7142,12 +7246,14 @@ class PodsAPI {
 				];
 			}
 
+			$show_field_in_rest = $show_in_rest;
+
 			if ( isset( $pod->fields[ $field['name'] ] ) ) {
 				// If in rest, check if this field can be exposed
-				if ( 'rest' === $context && false === $show_in_rest ) {
-					$show_in_rest = PodsRESTFields::field_allowed_to_extend( $field['name'], $pod, 'read' );
+				if ( 'rest' === $context && false === $show_field_in_rest ) {
+					$show_field_in_rest = PodsRESTFields::field_allowed_to_extend( $field instanceof Field ? $field : $field['name'], $pod, 'read' );
 
-					if ( false === $show_in_rest ) {
+					if ( false === $show_field_in_rest ) {
 						// Fallback to checking $registered_meta_keys
 						if ( false !== $registered_meta_keys ) {
 							if ( ! isset( $registered_meta_keys[ $field['name'] ] ) ) {
@@ -7178,15 +7284,45 @@ class PodsAPI {
 					}
 				}
 
+				if ( ! PodsRESTFields::can_access_field( $pod->id(), $field instanceof Field ? $field : $field['name'], $pod, 'read' ) ) {
+					continue;
+				}
+
 				$export_fields[ $field['name'] ] = $field;
 			} elseif ( isset( $object_fields[ $field['name'] ] ) ) {
 				$field                = $object_fields[ $field['name'] ];
 				$field['lookup_name'] = $field['name'];
 
+				// Require per-field REST allowlisting for object fields when not read_all.
+				if ( 'rest' === $context && false === $show_field_in_rest ) {
+					$field_allowed_to_extend_with_rest = PodsRESTFields::field_allowed_to_extend( $field instanceof Field ? $field : $field['name'], $pod, 'read' );
+
+					if ( false === $field_allowed_to_extend_with_rest ) {
+						continue;
+					}
+				}
+
+				if ( ! PodsRESTFields::can_access_field( $pod->id(), $field instanceof Field ? $field : $field['name'], $pod, 'read', true ) ) {
+					continue;
+				}
+
 				$export_fields[ $field['name'] ] = $field;
 			} elseif ( $field['name'] === $pod->pod_data['field_id'] ) {
 				$field['type']        = 'number';
 				$field['lookup_name'] = $field['name'];
+
+				// Require per-field REST allowlisting for ID fields when not read_all.
+				if ( 'rest' === $context && false === $show_field_in_rest ) {
+					$field_allowed_to_extend_with_rest = PodsRESTFields::field_allowed_to_extend( $field instanceof Field ? $field : $field['name'], $pod, 'read' );
+
+					if ( false === $field_allowed_to_extend_with_rest ) {
+						continue;
+					}
+				}
+
+				if ( ! PodsRESTFields::can_access_field( $pod->id(), $field instanceof Field ? $field : $field['name'], $pod, 'read', true ) ) {
+					continue;
+				}
 
 				$export_fields[ $field['name'] ] = $field;
 			}
@@ -7251,18 +7387,44 @@ class PodsAPI {
 						foreach ( $related_ids as $related_id ) {
 							if ( $related_pod->fetch( $related_id ) ) {
 								$related_params = [
-									'fields'        => $related_fields,
+									'fields'        => [],
 									'depth'         => $depth,
 									'flatten'       => $flatten,
 									'current_depth' => $current_depth + 1,
 									'context'       => $context,
 								];
 
+								// Build related fields based on access checks.
+								foreach ( $related_fields as $related_field ) {
+									// Check REST allowlisting and permissions for the related item.
+									if (
+										'rest' === $context
+										&& (
+											! PodsRESTFields::field_allowed_to_extend( $related_field, $related_pod, 'read' )
+											|| ! PodsRESTFields::can_access_field( $related_id, $related_field, $related_pod )
+										)
+									) {
+										continue;
+									}
+
+									$related_params['fields'][] = $related_field;
+								}
+
 								$related_item = $this->export_pod_item_level( $related_pod, $related_params );
 
 								$related_item_data = $this->do_hook( 'export_pod_item_level', $related_item, $related_pod->pod, $related_pod->id(), $related_pod, $related_fields, $depth, $flatten, ( $current_depth + 1 ), $params );
 
+								if ( 'rest' === $context ) {
+									// Drop keys reintroduced after access checks.
+									$related_item_data = PodsRESTFields::scrub_export_data( $related_item_data, $related_id, $related_pod );
+								}
+
 								if ( $export_as_json_compatible ) {
+									if ( 'rest' === $context ) {
+										// Bleep if needed.
+										$related_item_data = pods_access_bleep_data( $related_item_data, [], true );
+									}
+
 									// Don't pass IDs as keys for REST API context to ensure arrays of data are returned.
 									$related_data[] = $related_item_data;
 								} else {
@@ -7284,6 +7446,11 @@ class PodsAPI {
 			} else {
 				// Return data exactly as Pods does normally
 				$data[ $field['name'] ] = $pod->field( [ 'name' => $field['name'], 'output' => 'arrays' ] );
+
+				if ( 'rest' === $context ) {
+					// Bleep if needed.
+					$data[ $field['name'] ] = pods_access_bleep_data( $data[ $field['name'] ], [], true );
+				}
 			}
 
 			if ( $flatten && is_array( $data[ $field['name'] ] ) ) {
@@ -7407,7 +7574,8 @@ class PodsAPI {
 		}
 
 		if ( pods_podsrel_enabled( null, __METHOD__ ) ) {
-			pods_query( "DELETE FROM `@wp_podsrel` WHERE `pod_id` = {$params->id} OR `related_pod_id` = {$params->id}", false );
+			pods_query( 'DELETE FROM `@wp_podsrel` WHERE `pod_id` = %d', [ $params->id ] );
+			pods_query( 'DELETE FROM `@wp_podsrel` WHERE `related_pod_id` = %d', [ $params->id ] );
 		}
 
 		// @todo Delete relationships from tableless relationships
@@ -7595,7 +7763,8 @@ class PodsAPI {
 			}
 
 			if ( pods_podsrel_enabled( null, __METHOD__ ) ) {
-				pods_query( "DELETE FROM `@wp_podsrel` WHERE `pod_id` = {$params->id} OR `related_pod_id` = {$params->id}", false );
+				pods_query( "DELETE FROM `@wp_podsrel` WHERE `pod_id` = {$params->id}", false );
+				pods_query( "DELETE FROM `@wp_podsrel` WHERE `related_pod_id` = {$params->id}", false );
 			}
 		}
 
@@ -7792,7 +7961,8 @@ class PodsAPI {
 			WHERE p.ID IS NOT NULL AND pm.meta_key = 'sister_id' AND pm.meta_value = %d", $params->id ) );
 
 		if ( $table_operation && pods_podsrel_enabled( $field, __METHOD__ ) ) {
-			pods_query( "DELETE FROM `@wp_podsrel` WHERE (`pod_id` = {$params->pod_id} AND `field_id` = {$params->id}) OR (`related_pod_id` = {$params->pod_id} AND `related_field_id` = {$params->id})", false );
+			pods_query( 'DELETE FROM `@wp_podsrel` WHERE `pod_id` = %d AND `field_id` = %d', [ $params->pod_id, $params->id ] );
+			pods_query( 'DELETE FROM `@wp_podsrel` WHERE `related_pod_id` = %d AND `related_field_id` = %d', [ $params->pod_id, $params->id ] );
 		}
 
 		// @todo Delete tableless relationship meta
@@ -8183,19 +8353,16 @@ class PodsAPI {
 			if ( pods_podsrel_enabled( null, __METHOD__ ) ) {
 				pods_query( '
 					DELETE FROM `@wp_podsrel`
-					WHERE
-					(
-						`pod_id` = %d
-						AND `item_id` = %d
-					)
-					OR (
-						`related_pod_id` = %d
-						AND `related_item_id` = %d
-					)
+					WHERE `pod_id` = %d AND `item_id` = %d
 				', [
 					$pod['id'],
 					$id,
+				] );
 
+				pods_query( '
+					DELETE FROM `@wp_podsrel`
+					WHERE `related_pod_id` = %d AND `related_item_id` = %d
+				', [
 					$pod['id'],
 					$id,
 				] );
@@ -8318,25 +8485,18 @@ class PodsAPI {
 		if ( pods_podsrel_enabled( $related_field, __METHOD__ ) ) {
 			pods_query( '
 				DELETE FROM `@wp_podsrel`
-				WHERE
-				(
-					`pod_id` = %d
-					AND `field_id` = %d
-					AND `item_id` = %d
-					AND `related_item_id` = %d
-				)
-				OR (
-					`related_pod_id` = %d
-					AND `related_field_id` = %d
-					AND `related_item_id` = %d
-					AND `item_id` = %d
-				)
+				WHERE `pod_id` = %d AND `field_id` = %d AND `item_id` = %d AND `related_item_id` = %d
 			', [
 				$related_pod['id'],
 				$related_field['id'],
 				$related_id,
 				$id,
+			] );
 
+			pods_query( '
+				DELETE FROM `@wp_podsrel`
+				WHERE `related_pod_id` = %d AND `related_field_id` = %d AND `related_item_id` = %d AND `item_id` = %d
+			', [
 				$related_pod['id'],
 				$related_field['id'],
 				$related_id,
@@ -8444,7 +8604,7 @@ class PodsAPI {
 	 *
 	 * @type int                       $id           The Pod ID.
 	 * @type string                    $name         The Pod name.
-	 * @type boolean                   $bypass_cache Bypass the cache when getting data.
+	 * @type bool                   $bypass_cache Bypass the cache when getting data.
 	 *                                               }
 	 *
 	 * @param bool                     $strict       Makes sure the pod exists, throws an error if it doesn't work.
@@ -8540,10 +8700,10 @@ class PodsAPI {
 	 * @type string|array $type         Pod type(s) to filter by.
 	 * @type string|array $id           ID(s) of Objects.
 	 * @type array        $args         Args(s) key=>value array to filter by.
-	 * @type boolean      $count        Return only a count of pods.
-	 * @type boolean      $names        Return only an array of name => label.
-	 * @type boolean      $ids          Return only an array of ID => label.
-	 * @type boolean      $bypass_cache Bypass the cache when getting data.
+	 * @type bool      $count        Return only a count of pods.
+	 * @type bool      $names        Return only an array of name => label.
+	 * @type bool      $ids          Return only an array of ID => label.
+	 * @type bool      $bypass_cache Bypass the cache when getting data.
 	 *                                  }
 	 *
 	 * @return Pods\Whatsit\Pod[]|int List of pod objects or count.
@@ -8602,7 +8762,7 @@ class PodsAPI {
 	 * $params['name'] string The field name
 	 *
 	 * @param array   $params   An associative array of parameters
-	 * @param boolean $allow_id Whether to allow the ID when checking if the group exists.
+	 * @param bool $allow_id Whether to allow the ID when checking if the group exists.
 	 *
 	 * @return bool
 	 *
@@ -8650,10 +8810,10 @@ class PodsAPI {
 	 * @type string     $pod          The Pod name.
 	 * @type int        $id           The field ID.
 	 * @type string     $name         The field name.
-	 * @type boolean    $bypass_cache Bypass the cache when getting data.
+	 * @type bool    $bypass_cache Bypass the cache when getting data.
 	 *                                }
 	 *
-	 * @param boolean   $strict       Whether to require a field exist or not when loading the info.
+	 * @param bool   $strict       Whether to require a field exist or not when loading the info.
 	 *
 	 * @return Pods\Whatsit\Field|bool Field object or false if not found.
 	 *
@@ -8771,7 +8931,7 @@ class PodsAPI {
 	 * @type string  $pod               The Pod name.
 	 * @type array   $expand            The field name(s) to expand.
 	 * @type array   $types             The field type(s).
-	 * @type boolean $bypass_cache      Bypass the cache when getting data.
+	 * @type bool $bypass_cache      Bypass the cache when getting data.
 	 *                                  }
 	 *
 	 * @return Pods\Whatsit\Field[] List of field objects.
@@ -8887,10 +9047,10 @@ class PodsAPI {
 	 * @type string|array $name         The field name(s).
 	 * @type string|array $type         The field type(s).
 	 * @type array        $args         Arg(s) key=>value array to filter by.
-	 * @type boolean      $count        Return only a count of fields.
-	 * @type boolean      $names        Return only an array of name => label.
-	 * @type boolean      $ids          Return only an array of ID => label.
-	 * @type boolean      $bypass_cache Bypass the cache when getting data.
+	 * @type bool      $count        Return only a count of fields.
+	 * @type bool      $names        Return only an array of name => label.
+	 * @type bool      $ids          Return only an array of ID => label.
+	 * @type bool      $bypass_cache Bypass the cache when getting data.
 	 *                                  }
 	 *
 	 * @return Pods\Whatsit\Field[]|int List of field objects or count.
@@ -8963,10 +9123,10 @@ class PodsAPI {
 	 * @type string             $pod                 The Pod name.
 	 * @type int                $id                  The Group ID.
 	 * @type string             $name                The Group name.
-	 * @type boolean            $bypass_cache        Bypass the cache when getting data.
+	 * @type bool            $bypass_cache        Bypass the cache when getting data.
 	 *                                               }
 	 *
-	 * @param boolean           $allow_id            Whether to allow the ID when checking if the group exists.
+	 * @param bool           $allow_id            Whether to allow the ID when checking if the group exists.
 	 *
 	 * @return bool
 	 *
@@ -9014,7 +9174,7 @@ class PodsAPI {
 	 * @type string             $pod                 The Pod name.
 	 * @type int                $id                  The Group ID.
 	 * @type string             $name                The Group name.
-	 * @type boolean            $bypass_cache        Bypass the cache when getting data.
+	 * @type bool            $bypass_cache        Bypass the cache when getting data.
 	 *                                               }
 	 *
 	 * @param bool              $strict              Makes sure the pod exists, throws an error if it doesn't work.
@@ -9119,10 +9279,10 @@ class PodsAPI {
 	 * @type array        $name         The group names.
 	 * @type array        $type         The group types.
 	 * @type array        $args         Arg(s) key=>value to filter by.
-	 * @type boolean      $count        Return only a count of objects.
-	 * @type boolean      $names        Return only an array of name => label.
-	 * @type boolean      $ids          Return only an array of ID => label.
-	 * @type boolean      $bypass_cache Bypass the cache when getting data.
+	 * @type bool      $count        Return only a count of objects.
+	 * @type bool      $names        Return only an array of name => label.
+	 * @type bool      $ids          Return only an array of ID => label.
+	 * @type bool      $bypass_cache Bypass the cache when getting data.
 	 *                                  }
 	 *
 	 * @return Pods\Whatsit\Group[]|int List of group objects or count.
@@ -9676,6 +9836,12 @@ class PodsAPI {
 		$label = $options['label'];
 		$label = empty( $label ) ? $field : $label;
 
+		$is_process_form = $params && ! empty( $params->from ) && in_array( $params->from, [
+			'process_form',
+			'process_form_meta',
+			'process_form_rest_api',
+		], true );
+
 		/**
 		 * Allow filtering whether to check the required fields for values.
 		 *
@@ -9724,7 +9890,7 @@ class PodsAPI {
 				$exclude = '';
 				$prepare = [
 					$field,
-					$check_value,
+					$value,
 				];
 
 				if ( ! empty( $id ) ) {
@@ -9733,8 +9899,6 @@ class PodsAPI {
 				}
 
 				$check = false;
-
-				$check_value = pods_sanitize( $value );
 
 				// @todo handle meta-based fields
 				// Trigger an error if not unique
@@ -9767,18 +9931,100 @@ class PodsAPI {
 			return pods_error( sprintf( __( '%s is an unexpected value', 'pods' ), $label ), $this );
 		}
 
-		// Check whether user fields can be edited.
+		$submitted_fields = ! empty( $params->submitted_fields ) ? (array) $params->submitted_fields : [];
+		$privileged_user_fields = pods_access_user_privileged_field_names();
+
+		// Privileged user fields always need edit_users on form/REST saves.
 		if (
-			0 < $id
-			&& in_array( $field, [ 'user_login', 'user_email', 'user_pass' ], true )
+			$is_process_form
 			&& in_array( 'user', [ $pod_name, $pod_type ], true )
-			(
-				! is_user_logged_in()
-				|| ! current_user_can( 'edit_user', $id )
-			)
+			&& in_array( $field, $privileged_user_fields, true )
+			&& ! current_user_can( 'edit_users' )
 		) {
 			// translators: %s is the field label.
 			return pods_error( sprintf( __( '%s cannot be changed, you do not have access to this user', 'pods' ), $label ), $this );
+		}
+
+		if ( $is_process_form && in_array( $field, $submitted_fields, true ) ) {
+			// Check whether certain user fields can be edited during form processing.
+			if ( in_array( 'user', [
+					$pod_name,
+					$pod_type,
+				], true ) ) {
+				$can_edit_user_field = true;
+
+				if (
+					0 < $id
+					&& in_array( $field, [
+						'user_login',
+						'user_email',
+						'user_pass',
+					], true )
+					&& (
+						! is_user_logged_in()
+						|| ! current_user_can( 'edit_user', $id )
+					)
+				) {
+					$can_edit_user_field = false;
+				}
+
+				if ( ! $can_edit_user_field ) {
+					// translators: %s is the field label.
+					return pods_error( sprintf( __( '%s cannot be changed, you do not have access to this user', 'pods' ), $label ), $this );
+				}
+			} elseif ( 'post_type' === $pod_type ) {
+				// Check whether certain post fields can be edited during form processing.
+				$can_edit_post_field = true;
+
+				if ( 'post_type' === $field ) {
+					$can_edit_post_field = false;
+				} elseif (
+					0 < $id
+					&& 'post_password' === $field
+					&& (
+						! is_user_logged_in()
+						|| ! current_user_can( 'edit_post', $id )
+					)
+				) {
+					$can_edit_post_field = false;
+				} elseif ( 'post_status' === $field ) {
+					if ( ! is_user_logged_in() ) {
+						$can_edit_post_field = false;
+					} elseif ( 0 < $id ) {
+						$can_edit_post_field = current_user_can( 'publish_post', $id );
+					} else {
+						$can_edit_post_field = current_user_can( 'publish_posts', $id );
+					}
+
+					$can_edit_post_field = (bool) $this->do_hook( 'field_validation_allow_post_status', $can_edit_post_field, $value, $field, $object_fields, $fields, $pod, $params );
+				} elseif ( 'post_author' === $field ) {
+					$submitted_author = absint( $value );
+					$current_user_id  = get_current_user_id();
+
+					if ( ! is_user_logged_in() ) {
+						// Anonymous submissions may only leave author unset/zero.
+						$can_edit_post_field = ( 0 === $submitted_author );
+					} elseif ( $submitted_author === $current_user_id ) {
+						$can_edit_post_field = ( 0 < $id ) ? current_user_can( 'edit_post', $id ) : true;
+					} else {
+						$post_type_obj   = get_post_type_object( (string) $pod_name );
+						$edit_others_cap = ( $post_type_obj && ! empty( $post_type_obj->cap->edit_others_posts ) )
+							? $post_type_obj->cap->edit_others_posts
+							: 'edit_others_posts';
+
+						if ( 0 < $id ) {
+							$can_edit_post_field = current_user_can( 'edit_post', $id ) && current_user_can( $edit_others_cap );
+						} else {
+							$can_edit_post_field = current_user_can( $edit_others_cap );
+						}
+					}
+				}
+
+				if ( ! $can_edit_post_field ) {
+					// translators: %s is the field label.
+					return pods_error( sprintf( __( '%s cannot be changed, you do not have access to this post', 'pods' ), $label ), $this );
+				}
+			}
 		}
 
 		$validate = PodsForm::validate( $options['type'], $value, $field, $options, $fields, $pod, $id, $params );
@@ -11633,6 +11879,7 @@ class PodsAPI {
 				class_exists( WP_UnitTestCase::class )
 				&& class_exists( \Pods_Unit_Tests\Pods_UnitTestCase::class )
 			) {
+				// @phpstan-ignore method.staticCall
 				\Pods_Unit_Tests\Pods_UnitTestCase::flush_cache();
 			} else{
 				// Do normal cache clear.
@@ -11767,25 +12014,49 @@ class PodsAPI {
 
 		$this->display_errors = false;
 
-		$nonce    = pods_v_sanitized( '_pods_nonce', $form_params );
-		$pod      = pods_v_sanitized( '_pods_pod', $form_params );
-		$id       = pods_v_sanitized( '_pods_id', $form_params );
-		$uri      = pods_v_sanitized( '_pods_uri', $form_params );
-		$form     = pods_v_sanitized( '_pods_form', $form_params );
+		$nonce_field_names = pods_access_form_field_names( 'form' );
+
+		$nonce    = pods_v_sanitized( $nonce_field_names['nonce'], $form_params );
+		$pod      = pods_v_sanitized( $nonce_field_names['pod'], $form_params );
+		$id       = pods_v_sanitized( $nonce_field_names['id'], $form_params );
+		$uri      = pods_v_sanitized( $nonce_field_names['uri'], $form_params );
+		$form     = pods_v_sanitized( $nonce_field_names['form'], $form_params );
 		$form_key = pods_v_sanitized( '_pods_form_key', $form_params );
 		$location = pods_v_sanitized( '_pods_location', $form_params );
 
-		$obj = null;
+		$check_var_types = [
+			$nonce,
+			$pod,
+			$id,
+			$uri,
+			$form,
+			$form_key,
+			$location,
+		];
 
-		if ( is_object( $obj ) ) {
-			$pod = $obj->pod;
-			$id  = $obj->id();
-		} elseif ( $pod ) {
-			$obj = pods_get_instance( $pod, $id, true );
-
-			if ( ! $obj || is_wp_error( $obj ) || ! $obj->is_valid() ) {
-				$obj = null;
+		// Prevent values from being anything other than what we expect them to be.
+		foreach ( $check_var_types as $check_var_type_value ) {
+			if ( null !== $check_var_type_value && ! is_scalar( $check_var_type_value ) ) {
+				return pods_error( __( 'Invalid submission - Unexpected value type detected', 'pods' ), $this );
 			}
+		}
+
+		$nonce    = (string) $nonce;
+		$pod      = (string) $pod;
+		$id       = (string) $id;
+		$uri      = (string) $uri;
+		$form     = (string) $form;
+		$form_key = (string) $form_key;
+		$location = (string) $location;
+
+		if (
+			empty( $nonce )
+			|| empty( $pod )
+			|| empty( $uri )
+			|| ! pods_access_form_nonce_present_in_request( 'form', '', $form_params )
+			|| ! pods_is_valid_item_id( $id, true )
+		) {
+			return pods_error( __( 'Invalid submission', 'pods' ), $this );
 		}
 
 		if ( ! empty( $fields ) ) {
@@ -11802,32 +12073,117 @@ class PodsAPI {
 			$fields = [];
 		}
 
-		if ( empty( $nonce ) || empty( $pod ) || empty( $uri ) || empty( $fields ) ) {
-			return pods_error( __( 'Invalid submission', 'pods' ), $this );
+		if ( empty( $fields ) ) {
+			return pods_error( __( 'Invalid submission - No fields specified', 'pods' ), $this );
 		}
 
-		$uid = pods_session_id();
-
-		if ( is_user_logged_in() ) {
-			$uid = 'user_' . get_current_user_id();
-		}
-
-		$field_hash = wp_create_nonce( 'pods_fields_' . $form );
-
-		$action = 'pods_form_' . $pod . '_' . $uid . '_' . $id . '_' . $uri . '_' . $field_hash;
-
-		if ( empty( $uid ) ) {
+		if ( empty( pods_access_form_uid() ) ) {
 			return pods_error( __( 'Access denied for your session, please refresh and try again.', 'pods' ), $this );
 		}
 
-		if ( false === wp_verify_nonce( $nonce, $action ) ) {
+		if ( ! pods_access_verify_form_nonce( $nonce, $pod, $id, $form, $uri ) ) {
+			return pods_error( __( 'Access denied, please refresh and try again.', 'pods' ), $this );
+		}
+
+		// Load the pod instance only after the form nonce has been verified.
+		if ( is_object( $obj ) && $obj->pod === $pod ) {
+			if ( (string) $obj->id() !== $id ) {
+				$obj = pods_get_instance( $pod, $id, true );
+
+				if ( ! $obj || is_wp_error( $obj ) || ! $obj->is_valid() ) {
+					$obj = null;
+				}
+			}
+		} elseif ( $pod ) {
+			$obj = pods_get_instance( $pod, $id, true );
+
+			if ( ! $obj || is_wp_error( $obj ) || ! $obj->is_valid() ) {
+				$obj = null;
+			}
+		} else {
+			$obj = null;
+		}
+
+		if ( ! $obj ) {
+			return pods_error( __( 'Access denied, please refresh and try again.', 'pods' ), $this );
+		}
+
+		/*
+		 * Mirror Pods::form() object-level access checks so a valid form nonce is not treated as
+		 * full authorization on its own.
+		 */
+		$access_type = ( 0 < (int) $id ) ? 'edit' : 'add';
+		$form_key    = $form_key ?: null;
+		$can_access  = pods_current_user_can_access_form_feature( $obj, $id, $form_key );
+
+		/**
+		 * Allow filtering whether the current user can process this form submission.
+		 *
+		 * @since 3.3.9.3
+		 *
+		 * @param bool        $can_access  Whether the user can process the form.
+		 * @param Pods        $obj         The Pods object for the submission.
+		 * @param string      $access_type The access type (`add` or `edit`).
+		 * @param string|null $form_key    The form key for context.
+		 * @param string|int  $id          The item ID from the form (0 when adding).
+		 * @param mixed       $form_params The original process_form parameters.
+		 */
+		$can_access = (bool) apply_filters(
+			'pods_api_process_form_can_access',
+			$can_access,
+			$obj,
+			$access_type,
+			$form_key,
+			$id,
+			$form_params
+		);
+
+		if ( ! $can_access ) {
 			return pods_error( __( 'Access denied, please refresh and try again.', 'pods' ), $this );
 		}
 
 		$data = [];
 
+		$pod_field_names = [];
+
+		if ( $obj && ! empty( $obj->fields ) ) {
+			$pod_field_names = array_keys( (array) $obj->fields );
+		}
+
+		if ( $obj && ! empty( $obj->pod_data ) ) {
+			$object_fields = $obj->pod_data->get_object_fields();
+
+			if ( $object_fields ) {
+				$pod_field_names = array_merge( $pod_field_names, array_keys( (array) $object_fields ) );
+			}
+		}
+
+		$pod_field_names = array_unique( $pod_field_names );
+
+		$is_edit             = 0 < (int) $id;
+		$form_params_for_keys = is_array( $form_params ) ? $form_params : (array) $form_params;
+
 		foreach ( $fields as $field ) {
-			$data[ $field ] = pods_v( 'pods_field_' . $field, $form_params, '' );
+			/*
+			 * Only accept nonce-listed fields that exist on the pod / object fields
+			 * so UI vs allowlist mismatches cannot invent unknown keys.
+			 */
+			if ( $pod_field_names && ! in_array( $field, $pod_field_names, true ) ) {
+				continue;
+			}
+
+			$field_key = 'pods_field_' . $field;
+
+			// On edit, skip fields that were not submitted so omitted keys do not clear existing values.
+			if ( $is_edit && ! array_key_exists( $field_key, $form_params_for_keys ) ) {
+				continue;
+			}
+
+			$data[ $field ] = pods_v( $field_key, $form_params, '' );
+		}
+
+		if ( empty( $data ) ) {
+			return pods_error( __( 'Invalid submission', 'pods' ), $this );
 		}
 
 		// Check if the user should have access to shortcodes/blocks.
@@ -11873,11 +12229,12 @@ class PodsAPI {
 		}
 
 		$params = [
-			'pod'      => $pod,
-			'id'       => $id,
-			'data'     => $data,
-			'from'     => 'process_form',
-			'location' => $location,
+			'pod'              => $pod,
+			'id'               => $id,
+			'data'             => $data,
+			'from'             => 'process_form',
+			'location'         => $location,
+			'submitted_fields' => array_keys( $data ),
 		];
 
 		$id = $this->save_pod_item( $params );
@@ -11894,7 +12251,7 @@ class PodsAPI {
 		do_action( 'pods_api_processed_form', $id, $params, $obj, $form_params, $thank_you );
 
 		// Always return $id for AJAX requests.
-		if ( ! defined( 'DOING_AJAX' ) || ! DOING_AJAX ) {
+		if ( ! wp_doing_ajax() ) {
 			if ( 0 < $id && ! empty( $thank_you ) ) {
 				$thank_you = str_replace( 'X_ID_X', $id, $thank_you );
 
@@ -12040,10 +12397,10 @@ class PodsAPI {
 	 * @type string   $object_type  The object type.
 	 * @type string   $id           The ID.
 	 * @type string   $name         The name.
-	 * @type boolean  $bypass_cache Bypass the cache when getting data.
+	 * @type bool  $bypass_cache Bypass the cache when getting data.
 	 *                              }
 	 *
-	 * @param boolean $strict       Whether to require a field exist or not when loading the info.
+	 * @param bool $strict       Whether to require a field exist or not when loading the info.
 	 *
 	 * @return Pods\Whatsit|false Object or false if not found.
 	 *
@@ -12105,12 +12462,12 @@ class PodsAPI {
 	 * @type string|array $name         The name(s).
 	 * @type string|array $type         The type(s).
 	 * @type array        $args         Arg(s) key=>value to filter by.
-	 * @type boolean      $count        Return only a count of fields.
-	 * @type boolean      $labels       Return only an array of name => label.
-	 * @type boolean      $names        Return only an array of name.
-	 * @type boolean      $names_ids    Return only an array of id => name.
-	 * @type boolean      $ids          Return only an array of ID => label.
-	 * @type boolean      $bypass_cache Bypass the cache when getting data.
+	 * @type bool      $count        Return only a count of fields.
+	 * @type bool      $labels       Return only an array of name => label.
+	 * @type bool      $names        Return only an array of name.
+	 * @type bool      $names_ids    Return only an array of id => name.
+	 * @type bool      $ids          Return only an array of ID => label.
+	 * @type bool      $bypass_cache Bypass the cache when getting data.
 	 *                                  }
 	 *
 	 * @return Pods\Whatsit[]|int List of objects or count.

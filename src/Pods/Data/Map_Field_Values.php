@@ -386,15 +386,35 @@ class Map_Field_Values {
 			'user-admin-url',
 			'prefix',
 			'user',
-			'option',
-			'site-option',
 			'date',
 			'pods',
 			'pods_display',
 			'post_id',
 		];
 
+		/**
+		 * Allow option and site-option contexts for _context mapping.
+		 *
+		 * @since 3.3.9.3
+		 *
+		 * @param bool      $allow        Whether to allow option contexts. Default false.
+		 * @param string    $context_type The requested context type.
+		 * @param string[]  $traverse     The list of fields in the path excluding the first field name.
+		 * @param Pods|null $obj          The Pods object or null if not set.
+		 */
+		$allow_option_contexts = (bool) apply_filters( 'pods_map_field_values_context_info_allow_options', false, $context_type, $traverse, $obj );
+
+		if ( $allow_option_contexts ) {
+			$supported_contexts[] = 'option';
+			$supported_contexts[] = 'site-option';
+		}
+
 		if ( ! in_array( $context_type, $supported_contexts, true ) ) {
+			return null;
+		}
+
+		// Limit configuration-revealing contexts to trusted users.
+		if ( 'prefix' === $context_type && ! current_user_can( 'manage_options' ) ) {
 			return null;
 		}
 
@@ -402,7 +422,14 @@ class Map_Field_Values {
 
 		$raw = isset( $traverse[2] ) && 'raw' === $traverse[2];
 
-		$value = pods_v( $context_var, $context_type );
+		$pods_v_params = [];
+
+		// Use magic-tag restrictions unless option contexts were explicitly allowed.
+		if ( ! $allow_option_contexts || ! in_array( $context_type, [ 'option', 'site-option' ], true ) ) {
+			$pods_v_params['source'] = 'magic-tag';
+		}
+
+		$value = pods_v( $context_var, $context_type, null, false, $pods_v_params );
 
 		// Maybe return the raw value.
 		if ( $raw ) {

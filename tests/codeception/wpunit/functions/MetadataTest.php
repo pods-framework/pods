@@ -179,7 +179,13 @@ class MetadataTest extends Pods_UnitTestCase {
 						$object['taxonomy'] = $name;
 						$object['name']     = $title;
 
-						$id = self::factory()->term->create( $object );
+						$existing_term = get_term_by( 'name', $title, $name );
+
+						if ( $existing_term && ! is_wp_error( $existing_term ) ) {
+							$id = (int) $existing_term->term_id;
+						} else {
+							$id = self::factory()->term->create( $object );
+						}
 						break;
 					case 'user':
 						$login                = str_replace( '-', '', sanitize_title_with_dashes( $title ) );
@@ -187,7 +193,13 @@ class MetadataTest extends Pods_UnitTestCase {
 						$object['user_pass']  = $login;
 						$object['user_email'] = $login . '@test.local';
 
-						$id = self::factory()->user->create( $object );
+						$existing_user = get_user_by( 'login', $login );
+
+						if ( $existing_user ) {
+							$id = (int) $existing_user->ID;
+						} else {
+							$id = self::factory()->user->create( $object );
+						}
 						break;
 					case 'comment':
 						$object['comment_content']  = $title;

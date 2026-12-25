@@ -2803,8 +2803,25 @@ class PodsField_Pick extends PodsField {
 					$params['select'] .= ', `t`.`path`';
 				}
 
+				$evaluate_tag_args = [];
+
+				if (
+					! empty( $id )
+					&& ( is_string( $pod ) || is_array( $pod ) || $pod instanceof Pod || $pod instanceof Pods )
+				) {
+					if ( $pod instanceof Pods && (int) $pod->id() === (int) $id ) {
+						$current_pods_obj = $pod;
+					} else {
+						$current_pods_obj = pods( $pod, $id );
+					}
+
+					if ( $current_pods_obj instanceof Pods ) {
+						$evaluate_tag_args['pod'] = $current_pods_obj;
+					}
+				}
+
 				if ( ! empty( $params['where'] ) && (array) $table_info['where_default'] !== $params['where'] ) {
-					$params['where'] = pods_evaluate_tags_sql( $params['where'] );
+					$params['where'] = pods_evaluate_tags_sql( $params['where'], $evaluate_tag_args );
 
 					// Determine whether pick_where fragment after evaluation is allowed.
 					if ( $params['where'] && ! pods_access_sql_fragment_is_allowed( $params['where'], 'WHERE', $access_args, $access_params ) ) {
@@ -2818,7 +2835,7 @@ class PodsField_Pick extends PodsField {
 				}
 
 				if ( ! empty( $params['having'] ) ) {
-					$params['having'] = pods_evaluate_tags_sql( $params['having'] );
+					$params['having'] = pods_evaluate_tags_sql( $params['having'], $evaluate_tag_args );
 
 					// Determine whether pick_having fragment after evaluation is allowed.
 					if ( $params['having'] && ! pods_access_sql_fragment_is_allowed( $params['having'], 'HAVING', $access_args, $access_params ) ) {

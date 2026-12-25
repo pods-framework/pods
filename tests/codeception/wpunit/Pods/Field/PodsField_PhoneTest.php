@@ -265,4 +265,86 @@ class PodsField_PhoneTest extends Pods_UnitTestCase {
 		];
 	}
 
+	/**
+	 * @covers PodsField_Phone::pre_save
+	 */
+	public function test_pre_save_strips_html_before_formatting() {
+		$options = $this->defaultOptions;
+
+		$result = $this->field->pre_save( '<strong>123-123-1234</strong>', null, null, $options );
+
+		$this->assertEquals( '123-123-1234', $result );
+	}
+
+	/**
+	 * @covers PodsField_Phone::pre_save
+	 */
+	public function test_pre_save_international_strips_html_payload() {
+		$options = $this->defaultOptions;
+
+		$options['phone_format'] = 'international';
+
+		$result = $this->field->pre_save( '<svg onload=alert(1)>', null, null, $options );
+
+		$this->assertSame( '', $result );
+		$this->assertStringNotContainsString( '<', $result );
+		$this->assertStringNotContainsString( 'onload', $result );
+		$this->assertStringNotContainsString( 'alert', $result );
+	}
+
+	/**
+	 * @covers PodsField_Phone::pre_save
+	 */
+	public function test_pre_save_strips_shortcodes_before_formatting() {
+		add_shortcode( 'fooshortcode', static function () {
+			return '999';
+		} );
+
+		$options = $this->defaultOptions;
+
+		$result = $this->field->pre_save( '123-123-1234[fooshortcode]', null, null, $options );
+
+		$this->assertEquals( '123-123-1234', $result );
+
+		remove_shortcode( 'fooshortcode' );
+	}
+
+	/**
+	 * @covers PodsField::display
+	 */
+	public function test_display_sanitizes_html_when_phone_sanitize_html_unset() {
+		$options = $this->defaultOptions;
+
+		$options['phone_format'] = 'international';
+
+		$this->assertArrayNotHasKey( 'phone_sanitize_html', $options );
+
+		$result = $this->field->display( '<svg onload=alert(1)>', null, $options );
+
+		$this->assertStringNotContainsString( '<svg', $result );
+		$this->assertStringNotContainsString( 'onload', $result );
+		$this->assertStringNotContainsString( 'alert(1)', $result );
+	}
+
+	/**
+	 * @covers PodsField::display
+	 */
+	public function test_display_international_keeps_plain_phone_number() {
+		$options = $this->defaultOptions;
+
+		$options['phone_format'] = 'international';
+
+		$this->assertSame( '+1 123-123-1234', $this->field->display( '+1 123-123-1234', null, $options ) );
+	}
+
+	/**
+	 * @covers PodsField_Phone::normalize_options
+	 */
+	public function test_normalize_options_applies_format_default() {
+		$options = $this->field->normalize_options( [] );
+
+		$this->assertArrayHasKey( 'phone_format', $options );
+		$this->assertNotSame( '', $options['phone_format'] );
+	}
+
 }

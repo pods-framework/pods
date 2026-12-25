@@ -5,12 +5,13 @@
  * @package Pods\Prefixed\lucatume\DI52\Builders
  *
  * @license GPL-3.0
- * Modified by Scott Kingsley Clark on 24-February-2026 using Strauss.
+ * Modified by Scott Kingsley Clark on 04-October-2026 using Strauss.
  * @see https://github.com/BrianHenryIE/strauss
  */
 
 namespace Pods\Prefixed\lucatume\DI52\Builders;
 
+use Pods\Prefixed\lucatume\DI52\ContainerException;
 use Pods\Prefixed\lucatume\DI52\NotFoundException;
 
 /**
@@ -77,6 +78,38 @@ class Resolver
     {
         unset($this->singletons[$id]);
         $this->bindings[$id] = $implementation;
+    }
+
+    /**
+     * Merges a binding by adding implementations to it. The implementation should resolve to array.
+     *
+     * @param string|class-string $id
+     * @param BuilderInterface    $implementation
+     *
+     * @return void This method does not return any value.
+     *
+     * @throws ContainerException When trying to add to a singleton.
+     */
+    public function merge($id, BuilderInterface $implementation)
+    {
+        if (! empty($this->singletons[$id])
+            && isset($this->bindings[$id])
+            && ! $this->bindings[$id] instanceof BuilderInterface
+        ) {
+            throw new ContainerException("You can't add to {$id} because it's an already resolved singleton!");
+        }
+
+        if (!isset($this->bindings[$id])) {
+            $this->bind($id, $implementation);
+            return;
+        }
+
+        // At this point the binding is always a builder: a non-builder value only sits in
+        // $bindings together with a set singleton flag, already handled above.
+        $binding = $this->bindings[$id];
+        assert($binding instanceof BuilderInterface);
+
+        $this->bindings[$id] = ArrayBuilder::of($binding, $implementation);
     }
 
     /**
@@ -197,7 +230,7 @@ class Resolver
      *                                                   use the current one.
      *
      * @return T|mixed The resolved value or instance.
-     * @phpstan-return ($id is class-string ? T : mixed)
+     * @phpstan-return ($id is class-string<T> ? T : mixed)
      *
      * @throws NotFoundException If the id is a string that is not bound and is not an existing, concrete, class.
      */

@@ -116,12 +116,15 @@ class PodsField_Slug extends PodsField {
 	 * {@inheritdoc}
 	 */
 	public function pre_save( $value, $id = null, $name = null, $options = null, $fields = null, $pod = null, $params = null ) {
+		$options = $this->normalize_options( $options );
 
 		$index = pods_v( 'pod_index', pods_v( 'options', $pod, $pod, true ), 'id', true );
 
 		if ( empty( $value ) && isset( $fields[ $index ] ) ) {
 			$value = $fields[ $index ]['value'];
 		}
+
+		$value = $this->strip_and_trim( $value, $options );
 
 		$value = pods_unique_slug( $value, $name, $pod, 0, $params->id, null, false );
 

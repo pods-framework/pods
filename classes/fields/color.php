@@ -157,8 +157,8 @@ class PodsField_Color extends PodsField {
 	 * {@inheritdoc}
 	 */
 	public function pre_save( $value, $id = null, $name = null, $options = null, $fields = null, $pod = null, $params = null ) {
-
-		$options = ( is_array( $options ) || is_object( $options ) ) ? $options : (array) $options;
+		$options = $this->normalize_options( $options );
+		$value   = $this->strip_and_trim( $value, $options );
 
 		$value = str_replace( '#', '', $value );
 

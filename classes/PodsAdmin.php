@@ -88,7 +88,7 @@ class PodsAdmin {
 
 		// Fix for plugins that *don't do it right* so we don't cause issues for users
 		// @codingStandardsIgnoreLine
-		if ( defined( 'DOING_AJAX' ) && ! empty( $_POST ) ) {
+		if ( wp_doing_ajax() && ! empty( $_POST ) ) {
 			$pods_admin_ajax_actions = [
 				'pods_admin',
 				'pods_relationship',
@@ -108,7 +108,7 @@ class PodsAdmin {
 			if ( in_array( pods_v( 'action' ), $pods_admin_ajax_actions, true ) || in_array( pods_v( 'action', 'post' ), $pods_admin_ajax_actions, true ) ) {
 				// @codingStandardsIgnoreLine
 				foreach ( $_POST as $key => $value ) {
-					if ( 'action' === $key || 0 === strpos( (string) $key, '_podsfix_' ) ) {
+					if ( 'action' === $key || 0 === strpos( (string) $key, '_podsfix_' ) || 0 === strpos( (string) $key, '_pods_' ) ) {
 						continue;
 					}
 
@@ -4168,24 +4168,7 @@ class PodsAdmin {
 
 		// Sanitize input
 		// @codingStandardsIgnoreLine
-		$params = pods_unslash( (array) $_POST );
-
-		foreach ( $params as $key => $value ) {
-			if ( 'action' === $key ) {
-				continue;
-			}
-
-			// Fixup $_POST data @codingStandardsIgnoreLine
-			$_POST[ str_replace( '_podsfix_', '', $key ) ] = $_POST[ $key ];
-
-			// Fixup $params with unslashed data
-			$params[ str_replace( '_podsfix_', '', $key ) ] = $value;
-
-			// Unset the _podsfix_* keys
-			unset( $params[ $key ] );
-		}
-
-		$params = (object) $params;
+		$params = (object) pods_unprefix_ajax_params( pods_unslash( (array) $_POST ), true );
 
 		$methods = [
 			'add_pod'            => [ 'priv' => true ],
@@ -4651,7 +4634,7 @@ class PodsAdmin {
 				'help'               => __( 'This will determine what amount of data for the related items will be returned.', 'pods' ),
 				'type'               => 'pick',
 				'pick_format_single' => 'dropdown',
-				'default'            => 'array',
+				'default'            => 'id',
 				'depends-on'         => [
 					'type' => 'pick',
 				],

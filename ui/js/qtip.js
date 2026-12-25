@@ -1,9 +1,19 @@
 jQuery( document ).ready( function ( $ ) {
 
-	$( '.pods-qtip' ).each( function ( index, element ) {
-		$( element ).qtip( {
+	$( 'img.pods-qtip[data-pods-help]' ).each( function ( index, element ) {
+		var $el = $( element );
+		var alt = $el.attr( 'alt' ) || '';
+
+		// Strip element overrides; name:false falls back to qtipopts which is removed.
+		$el.removeAttr( 'data-qtipopts' ).removeData( 'qtipopts' );
+
+		$el.qtip( {
+			metadata: {
+				name: false
+			},
+
 			content: {
-				attr: 'alt'
+				text: $( '<div/>' ).text( alt )
 			},
 
 			style: {
@@ -22,7 +32,7 @@ jQuery( document ).ready( function ( $ ) {
 			},
 
 			position: {
-				container: $( element ).parent(),
+				container: $el.parent(),
 				my: 'bottom left',
 				adjust: {
 					y: -14

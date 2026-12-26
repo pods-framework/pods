@@ -2167,10 +2167,11 @@ function pods_prepare_sql( $statement, $keys, $values ) {
 	 *                                                and then `{@user.user_login}` (bare tag).
 	 *
 	 * Using PHP nowdoc so the pattern is raw and doesn't make it difficult to read with the PHP string escaping.
+	 * The pattern and the closing marker must not be indented, that requires PHP 7.3+.
 	 */
 	$quoted_literals_pattern = <<<'PATTERN'
-	'(?:[^'\\]|\\.|'')*'|"(?:[^"\\]|\\.|"")*"
-	PATTERN;
+'(?:[^'\\]|\\.|'')*'|"(?:[^"\\]|\\.|"")*"
+PATTERN;
 
 	$regex = '/' . $quoted_literals_pattern . '|' . $tags_regex . '/s';
 

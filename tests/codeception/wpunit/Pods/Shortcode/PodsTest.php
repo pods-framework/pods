@@ -219,6 +219,157 @@ class PodsTest extends Pods_UnitTestCase {
 		$this->assertEquals( '5', do_shortcode( '[pods name="' . $pod_name . '" where="t.number1=5" field="number1"]' ) );
 	}
 
+	/**
+	 * User-extended pod content renders with unrestricted dynamic features.
+	 */
+	public function test_shortcode_pods_with_user_extended_pod_and_unrestricted_display() {
+		$api = pods_api();
+		$pod = $api->load_pod( [ 'name' => 'user' ] );
+
+		if ( ! $pod || 'user' !== $pod['type'] ) {
+			$pod_id = $api->save_pod( [
+				'name'                      => 'user',
+				'type'                      => 'user',
+				'storage'                   => 'meta',
+				'restrict_dynamic_features' => 0,
+			] );
+		} else {
+			$pod_id = $pod['id'];
+			$pod->set_arg( 'restrict_dynamic_features', 0 );
+			$api->save_pod( $pod->get_args() );
+		}
+
+		$api->save_field( [
+			'pod_id' => $pod_id,
+			'name'   => 'book_title',
+			'type'   => 'text',
+		] );
+
+		$user_id = $this->factory()->user->create( [ 'role' => 'subscriber' ] );
+
+		update_user_meta( $user_id, 'book_title', 'The Hobbit' );
+
+		wp_set_current_user( 0 );
+		pods_static_cache_clear();
+
+		$output = do_shortcode(
+			sprintf(
+				'[pods name="user" id="%d" template_custom="Book: {@book_title}"]',
+				$user_id
+			)
+		);
+
+		$this->assertStringContainsString( 'Book: The Hobbit', $output );
+		$this->assertStringNotContainsString( 'pods:access-notices', $output );
+	}
+
+	/**
+	 * Object access check applies to user-extended pod content with restricted dynamic features.
+	 */
+	public function test_shortcode_pods_user_extended_pod_still_denies_restricted_display() {
+		$api = pods_api();
+		$pod = $api->load_pod( [ 'name' => 'user' ] );
+
+		if ( ! $pod || 'user' !== $pod['type'] ) {
+			$pod_id = $api->save_pod( [
+				'name'                      => 'user',
+				'type'                      => 'user',
+				'storage'                   => 'meta',
+				'restrict_dynamic_features' => 1,
+			] );
+		} else {
+			$pod_id = $pod['id'];
+			$pod->set_arg( 'restrict_dynamic_features', 1 );
+			$api->save_pod( $pod->get_args() );
+		}
+
+		$api->save_field( [
+			'pod_id' => $pod_id,
+			'name'   => 'book_title',
+			'type'   => 'text',
+		] );
+
+		$user_id = $this->factory()->user->create( [ 'role' => 'subscriber' ] );
+
+		update_user_meta( $user_id, 'book_title', 'Private Book' );
+
+		wp_set_current_user( 0 );
+		pods_static_cache_clear();
+		pods_update_setting( 'show_access_restricted_messages', '1' );
+
+		$output = do_shortcode(
+			sprintf(
+				'[pods name="user" id="%d" template_custom="Book: {@book_title}"]',
+				$user_id
+			)
+		);
+
+		$this->assertStringNotContainsString( 'Private Book', $output );
+		$this->assertStringContainsString( 'pods:access-notices', $output );
+	}
+
+	/**
+	 * Admin notice renders for public content with restricted dynamic features.
+	 */
+	public function test_shortcode_pods_with_public_cpt_and_restricted_display_still_checks_access() {
+		pods_update_setting( 'show_access_admin_notices', '1' );
+
+		$pod = pods_api()->load_pod( [ 'name' => $this->public_cpt_pod_name ] );
+		$pod->set_arg( 'restrict_dynamic_features', 1 );
+		$pod->set_arg( 'restricted_dynamic_features', [ 'display', 'form' ] );
+		pods_api()->save_pod( $pod->get_args() );
+
+		$item_id = $this->public_cpt_pod->add( [
+			'name'          => 'Restricted public item',
+			'secret_number' => 334,
+			'post_status'   => 'publish',
+		] );
+
+		wp_set_current_user( 1 );
+		pods_static_cache_clear();
+
+		$output = do_shortcode(
+			sprintf(
+				'[pods name="%s" id="%d"]{@secret_number}[/pods]',
+				$this->public_cpt_pod_name,
+				$item_id
+			)
+		);
+
+		$this->assertStringContainsString( '334', $output );
+		$this->assertStringContainsString( 'pods:access-notices/admin/message', $output );
+	}
+
+	/**
+	 * Access notice renders for non-public content with unrestricted dynamic features.
+	 */
+	public function test_shortcode_pods_with_non_public_cpt_and_unrestricted_display_requires_access() {
+		$pod = pods_api()->load_pod( [ 'name' => $this->non_public_pod_name ] );
+		$pod->set_arg( 'restrict_dynamic_features', 0 );
+		pods_api()->save_pod( $pod->get_args() );
+
+		$item_id = $this->non_public_pod->add( [
+			'name'        => 'Unrestricted private item',
+			'number2'     => 556,
+			'post_status' => 'publish',
+		] );
+
+		wp_set_current_user( 0 );
+		pods_static_cache_clear();
+		pods_update_setting( 'show_access_restricted_messages', '1' );
+
+		$output = do_shortcode(
+			sprintf(
+				'[pods name="%s" id="%d"]{@number2}[/pods]',
+				$this->non_public_pod_name,
+				$item_id
+			)
+		);
+
+		$this->assertStringNotContainsString( '556', $output );
+		$this->assertStringContainsString( 'pods:access-notices/user/message', $output );
+	}
+
 	public function test_shortcode_pods_with_non_public_cpt() {
 		pods_update_setting( 'dynamic_features_allow_sql_clauses', 'all' );
 

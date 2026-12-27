@@ -857,6 +857,127 @@ class PodsRESTHandlersTest extends Pods_UnitTestCase {
 		];
 	}
 
+	/**
+	 * REST writes save a field allowed for REST write directly from the request.
+	 */
+	public function test_save_handler_saves_allowed_rest_write_field() {
+		$fixture = $this->create_book_rest_fixture();
+
+		try {
+			wp_set_current_user( 1 );
+
+			$book_post = get_post( $fixture['item_id'] );
+
+			$request_path = sprintf(
+				'/wp/v2/%s/%d',
+				$fixture['pod_name'],
+				$fixture['item_id']
+			);
+
+			$request = new \WP_REST_Request( 'POST', $request_path );
+			$request->set_param( 'book_title', 'The Second Book' );
+
+			PodsRESTHandlers::save_handler( $book_post, $request, false );
+
+			$pod = pods( $fixture['pod_name'], $fixture['item_id'], true );
+
+			$this->assertSame( 'The Second Book', $pod->field( 'book_title' ) );
+		} finally {
+			pods_api()->delete_pod( [ 'id' => $fixture['pod_id'] ] );
+		}
+	}
+
+	/**
+	 * REST writes leave fields without REST write access unchanged.
+	 */
+	public function test_save_handler_skips_fields_without_rest_write() {
+		$fixture = $this->create_book_rest_fixture();
+
+		try {
+			wp_set_current_user( 1 );
+
+			$book_post = get_post( $fixture['item_id'] );
+
+			$request_path = sprintf(
+				'/wp/v2/%s/%d',
+				$fixture['pod_name'],
+				$fixture['item_id']
+			);
+
+			$request = new \WP_REST_Request( 'POST', $request_path );
+			$request->set_param( 'book_notes', 'Updated book notes' );
+
+			PodsRESTHandlers::save_handler( $book_post, $request, false );
+
+			$pod = pods( $fixture['pod_name'], $fixture['item_id'], true );
+
+			$this->assertSame( 'First book notes', $pod->field( 'book_notes' ) );
+		} finally {
+			pods_api()->delete_pod( [ 'id' => $fixture['pod_id'] ] );
+		}
+	}
+
+	/**
+	 * Create a book pod for REST save handler tests.
+	 *
+	 * @return array{
+	 *     pod_id: int,
+	 *     pod_name: string,
+	 *     item_id: int
+	 * }
+	 */
+	protected function create_book_rest_fixture() {
+		$api      = pods_api();
+		$suffix   = substr( uniqid( '', false ), -6 );
+		$pod_name = sprintf(
+			'book_rest_%s',
+			$suffix
+		);
+
+		$pod_id = $api->save_pod( [
+			'type'                   => 'post_type',
+			'storage'                => 'meta',
+			'public'                 => 1,
+			'supports_custom_fields' => 1,
+			'rest_enable'            => 1,
+			'name'                   => $pod_name,
+			'label'                  => sprintf(
+				'Book REST %s',
+				$suffix
+			),
+		] );
+
+		$api->save_field( [
+			'pod_id'     => $pod_id,
+			'name'       => 'book_title',
+			'type'       => 'text',
+			'rest_write' => 1,
+		] );
+
+		$api->save_field( [
+			'pod_id' => $pod_id,
+			'name'   => 'book_notes',
+			'type'   => 'paragraph',
+		] );
+
+		$api->cache_flush_pods();
+
+		$book_pod = pods( $pod_name );
+
+		$item_id = $book_pod->add( [
+			'post_title'  => 'Book Item for REST Save',
+			'post_status' => 'publish',
+			'book_title'  => 'The First Book',
+			'book_notes'  => 'First book notes',
+		] );
+
+		return [
+			'pod_id'   => (int) $pod_id,
+			'pod_name' => $pod_name,
+			'item_id'  => (int) $item_id,
+		];
+	}
+
 	private function sut(): PodsRESTHandlers {
 		return new PodsRESTHandlers();
 	}

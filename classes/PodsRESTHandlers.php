@@ -313,49 +313,46 @@ class PodsRESTHandlers {
 
 		$pod = self::get_pods_object( $pod_name, $id );
 
-		global $wp_rest_additional_fields;
+		$rest_enable = $pod && filter_var( pods_v( 'rest_enable', $pod->pod_data, false ), FILTER_VALIDATE_BOOLEAN );
 
-		$rest_enable = (boolean) pods_v( 'rest_enable', $pod->pod_data, false );
+		if ( ! $rest_enable ) {
+			return;
+		}
 
-		if ( $pod && $rest_enable && ! empty( $wp_rest_additional_fields[ $type ] ) ) {
-			$fields = $pod->fields();
+		$fields      = $pod->fields();
+		$save_fields = [];
 
-			$save_fields = array();
+		$params = [
+			'is_new_item' => $creating,
+			'from'        => 'process_form_rest_api',
+		];
 
-			$params = array(
-				'is_new_item' => $creating,
-				'from'        => 'process_form_rest_api',
-			);
+		$is_user_pod            = ( 'user' === $pod_name || ( $pod->pod_data && 'user' === pods_v( 'type', $pod->pod_data ) ) );
+		$privileged_user_fields = pods_access_user_privileged_field_names();
 
-			$is_user_pod = ( 'user' === $pod_name || ( $pod->pod_data && 'user' === pods_v( 'type', $pod->pod_data ) ) );
-			$privileged_user_fields = pods_access_user_privileged_field_names();
-
-			foreach ( $fields as $field_name => $field ) {
-				if ( empty( $wp_rest_additional_fields[ $type ][ $field_name ]['pods_update'] ) ) {
-					continue;
-				} elseif ( ! isset( $request[ $field_name ] ) ) {
-					continue;
-				} elseif ( ! PodsRESTFields::field_allowed_to_extend( $field_name, $pod, 'write' ) ) {
-					continue;
-				} elseif ( ! PodsRESTFields::can_access_field( $creating ? null : $id, $field_name, $pod, 'write' ) ) {
-					continue;
-				} elseif (
-					$is_user_pod
-					&& in_array( $field_name, $privileged_user_fields, true )
-					&& ! current_user_can( 'edit_users' )
-				) {
-					continue;
-				}
-
-				$save_fields[ $field_name ] = $request[ $field_name ];
+		foreach ( $fields as $field_name => $field ) {
+			if ( ! isset( $request[ $field_name ] ) ) {
+				continue;
+			} elseif ( ! PodsRESTFields::field_allowed_to_extend( $field_name, $pod, 'write' ) ) {
+				continue;
+			} elseif ( ! PodsRESTFields::can_access_field( $creating ? null : $id, $field_name, $pod, 'write' ) ) {
+				continue;
+			} elseif (
+				$is_user_pod
+				&& in_array( $field_name, $privileged_user_fields, true )
+				&& ! current_user_can( 'edit_users' )
+			) {
+				continue;
 			}
 
-			if ( ! empty( $save_fields ) || $creating ) {
-				$params['submitted_fields'] = array_keys( $save_fields );
+			$save_fields[ $field_name ] = $request[ $field_name ];
+		}
 
-				$pod->save( $save_fields, null, null, $params );
-			}
-		}//end if
+		if ( ! empty( $save_fields ) || $creating ) {
+			$params['submitted_fields'] = array_keys( $save_fields );
+
+			$pod->save( $save_fields, null, null, $params );
+		}
 
 	}
 

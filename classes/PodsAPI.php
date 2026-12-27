@@ -9415,7 +9415,12 @@ class PodsAPI {
 			return pods_error( __( 'Invalid submission', 'pods' ), $this );
 		}
 
-		if ( empty( pods_access_form_uid() ) ) {
+		/*
+		 * Assign to a variable first: empty() only accepts variables prior to PHP 5.5.
+		 */
+		$form_uid = pods_access_form_uid();
+
+		if ( empty( $form_uid ) ) {
 			return pods_error( __( 'Access denied for your session, please refresh and try again.', 'pods' ), $this );
 		}
 

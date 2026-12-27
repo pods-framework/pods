@@ -604,10 +604,10 @@ class PodsField_File extends PodsField {
 			$data[] = array(
 				'id'        => esc_html( $id ),
 				'icon'      => esc_attr( $icon ),
-				'name'      => wp_strip_all_tags( html_entity_decode( $title ) ),
-				'edit_link' => html_entity_decode( esc_url( $edit_link ) ),
-				'link'      => html_entity_decode( esc_url( $link ) ),
-				'download'  => html_entity_decode( esc_url( $download ) ),
+				'name'      => wp_strip_all_tags( html_entity_decode( $title, ENT_COMPAT, 'UTF-8' ) ),
+				'edit_link' => html_entity_decode( esc_url( $edit_link ), ENT_COMPAT, 'UTF-8' ),
+				'link'      => html_entity_decode( esc_url( $link ), ENT_COMPAT, 'UTF-8' ),
+				'download'  => html_entity_decode( esc_url( $download ), ENT_COMPAT, 'UTF-8' ),
 			);
 		}//end foreach
 

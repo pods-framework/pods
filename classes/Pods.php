@@ -1981,6 +1981,15 @@ class Pods implements Iterator {
 			} else {
 				$value = PodsForm::value( $field_data['type'], $value, $params->name, array_merge( $field_data, $field_data['options'] ), $this->pod_data, $this->id() );
 			}//end if
+		} elseif (
+			$params->display
+			&& empty( $field_data )
+			&& ! $params->in_form
+			&& ! $params->raw_display
+			&& is_string( $value )
+		) {
+			// Sanitize meta-fallback display values with no field definition.
+			$value = wp_kses_post( $value );
 		}//end if
 
 		/**

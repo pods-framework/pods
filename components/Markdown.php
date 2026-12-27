@@ -1329,7 +1329,7 @@ if ( ! function_exists( 'Markdown' ) ) :
 			$codeblock = $matches[1];
 
 			$codeblock = $this->outdent( $codeblock );
-			$codeblock = htmlspecialchars( $codeblock, ENT_NOQUOTES );
+			$codeblock = htmlspecialchars( $codeblock, ENT_NOQUOTES, 'UTF-8' );
 
 			// trim leading newlines and trailing newlines
 			$codeblock = preg_replace( '/\A\n+|\n+\z/', '', $codeblock );
@@ -1349,7 +1349,7 @@ if ( ! function_exists( 'Markdown' ) ) :
 			//
 			// Create a code span markup for $code. Called from handleSpanToken.
 			//
-			$code = htmlspecialchars( trim( $code ), ENT_NOQUOTES );
+			$code = htmlspecialchars( trim( $code ), ENT_NOQUOTES, 'UTF-8' );
 
 			return $this->hashPart( "<code>$code</code>" );
 		}
@@ -1983,18 +1983,26 @@ if ( ! function_exists( 'Markdown' ) ) :
 
 		public function _initDetab() {
 
-			//
-			// Check for the availability of the function in the `utf8_strlen` property
-			// (initially `mb_strlen`). If the function is not available, create a
-			// function that will loosely count the number of UTF-8 characters with a
-			// regular expression.
-			//
+			/*
+			 * Check for the availability of the function in the `utf8_strlen` property
+			 * (initially `mb_strlen`). If the function is not available, use a closure that
+			 * loosely counts UTF-8 characters with a regular expression.
+			 *
+			 * create_function() was removed in PHP 8.0; closures work from PHP 5.3+.
+			 * Accept an optional $encoding argument so calls like mb_strlen( $text, 'UTF-8' )
+			 * do not fatally error on PHP 8+.
+			 */
 			if ( function_exists( $this->utf8_strlen ) ) {
 				return;
 			}
-			$this->utf8_strlen = create_function( '$text', 'return preg_match_all(
-			"/[\\\\x00-\\\\xBF]|[\\\\xC0-\\\\xFF][\\\\x80-\\\\xBF]*/",
-			$text, $m);' );
+
+			$this->utf8_strlen = function( $text, $encoding = null ) {
+				return preg_match_all(
+					"/[\\x00-\\xBF]|[\\xC0-\\xFF][\\x80-\\xBF]*/",
+					$text,
+					$m
+				);
+			};
 		}
 
 		/**

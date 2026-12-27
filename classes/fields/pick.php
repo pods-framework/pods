@@ -1402,11 +1402,11 @@ class PodsField_Pick extends PodsField {
 		}
 
 		$item = array(
-			'id'        => null !== $item_id ? html_entity_decode( esc_html( $item_id ), ENT_COMPAT ) : '',
+			'id'        => null !== $item_id ? html_entity_decode( esc_html( $item_id ), ENT_COMPAT, 'UTF-8' ) : '',
 			'icon'      => null !== $icon ? esc_attr( (string) $icon ) : '',
-			'name'      => null !== $item_title ? wp_strip_all_tags( html_entity_decode( $item_title, ENT_COMPAT ) ) : '',
-			'edit_link' => null !== $edit_link ? html_entity_decode( esc_url( $edit_link ), ENT_COMPAT ) : '',
-			'link'      => null !== $link ? html_entity_decode( esc_url( $link ), ENT_COMPAT ) : '',
+			'name'      => null !== $item_title ? wp_strip_all_tags( html_entity_decode( $item_title, ENT_COMPAT, 'UTF-8' ) ) : '',
+			'edit_link' => null !== $edit_link ? html_entity_decode( esc_url( $edit_link ), ENT_COMPAT, 'UTF-8' ) : '',
+			'link'      => null !== $link ? html_entity_decode( esc_url( $link ), ENT_COMPAT, 'UTF-8' ) : '',
 			'selected'  => $selected,
 		);
 
@@ -2429,7 +2429,8 @@ class PodsField_Pick extends PodsField {
 					$params['where'] = null;
 				}
 
-				$params['from'] = 'pick/get_object_data';
+				$params['from']          = 'pick/get_object_data';
+				$params['fragment_info'] = $access_args;
 
 				$results = $search_data->select( $params );
 

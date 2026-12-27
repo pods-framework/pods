@@ -58,7 +58,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 						}
 				?>
 					<li>
-						<a href="<?php echo esc_url( $item->get_permalink() ); ?>"><?php echo html_entity_decode( esc_html( $item->get_title() ) ); ?></a>
+						<a href="<?php echo esc_url( $item->get_permalink() ); ?>"><?php echo html_entity_decode( esc_html( $item->get_title() ), ENT_COMPAT, 'UTF-8' ); ?></a>
 						<?php echo $author_text; ?>
 						<br />
 						on <?php echo $item->get_date( 'm/d/Y' ); ?>

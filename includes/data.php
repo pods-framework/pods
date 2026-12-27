@@ -1210,10 +1210,10 @@ function pods_query_arg( $array = null, $allowed = null, $excluded = null, $url 
 	global $pods_query_args;
 
 	if ( empty( $pods_query_args ) ) {
-		$pods_query_args = [
+		$pods_query_args = array(
 			'allowed'  => array(),
 			'excluded' => array(),
-		];
+		);
 	}
 
 	// Merge any global args that we need to.
@@ -1602,7 +1602,7 @@ function pods_str_replace( $find, $replace, $string, $occurrences = - 1 ) {
 function pods_mb_strlen( $string ) {
 
 	if ( function_exists( 'mb_strlen' ) ) {
-		return mb_strlen( $string );
+		return mb_strlen( $string, 'UTF-8' );
 	}
 
 	return strlen( $string );

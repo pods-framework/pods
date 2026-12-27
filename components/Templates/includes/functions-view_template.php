@@ -455,10 +455,14 @@ function frontier_pseudo_magic_tags( $template, $data, $pod = null, $skip_unknow
 			$value = apply_filters( 'pods_do_magic_tags', $value, $field_name, $helper_name, $before, $after );
 
 			if ( is_array( $value ) ) {
+				/*
+				 * Use $pod from the parent scope. $this is unavailable in free-function
+				 * closures (and was never bound on PHP 5.3).
+				 */
 				$value = pods_serial_comma(
 					$value, array(
 						'field'  => $field_name,
-						'fields' => $this->fields,
+						'fields' => ( is_object( $pod ) && isset( $pod->fields ) ) ? $pod->fields : null,
 					)
 				);
 			}

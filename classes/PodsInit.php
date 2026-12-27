@@ -1655,8 +1655,11 @@ class PodsInit {
 			$labels['filter_by_item']             = pods_v( 'filter_by_item', $labels, sprintf( __( 'Filter by %s', 'pods' ), $label ), true );
 		}//end if
 
-		// Clean up and sanitize all of the labels since WP will take them exactly as is.
-		$labels = array_map( static function( $label ) {
+		/*
+		 * Clean up and sanitize all of the labels since WP will take them exactly as is.
+		 * Non-static closure keeps this compatible with PHP 5.3 (static closures need 5.4+).
+		 */
+		$labels = array_map( function( $label ) {
 			/*
 			 * Notes to our future selves:
 			 *
@@ -1673,7 +1676,9 @@ class PodsInit {
 				wp_strip_all_tags(
 					// Decode potential entities at the first level to so HTML tags can be removed.
 					htmlspecialchars_decode( $label )
-				)
+				),
+				ENT_COMPAT,
+				'UTF-8'
 			);
 		}, $labels );
 

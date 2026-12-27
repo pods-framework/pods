@@ -5039,10 +5039,10 @@ class PodsUI {
 			$old_query_args = isset( $pods_query_args ) ? $pods_query_args : null;
 
 			// Tell the pagination links what to include/exclude.
-			$pods_query_args = [
+			$pods_query_args = array(
 				'allowed'  => $allowed_query_args,
 				'excluded' => $this->exclusion(),
-			];
+			);
 
 			echo $this->pod->pagination( $pagination_params );
 

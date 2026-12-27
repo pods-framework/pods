@@ -189,7 +189,7 @@ class PodsField_Currency extends PodsField_Number {
 		// Multiple sign currencies: 100 Fr, Kr 100
 		$currency_gap = '';
 
-		if ( mb_strlen( $currency_sign ) > 1 && false === strpos( $currency_sign, '&' ) ) {
+		if ( mb_strlen( $currency_sign, 'UTF-8' ) > 1 && false === strpos( $currency_sign, '&' ) ) {
 			$currency_gap = ' ';
 		} elseif ( in_array( $placement, array( 'before_space', 'after_space', 'beforeaftercode_space' ), true ) ) {
 			$currency_gap = ' ';
@@ -254,8 +254,8 @@ class PodsField_Currency extends PodsField_Number {
 			array(
 				$currency_sign,
 				$currency_entity,
-				html_entity_decode( $currency_sign ),
-				html_entity_decode( $currency_entity ),
+				html_entity_decode( $currency_sign, ENT_COMPAT, 'UTF-8' ),
+				html_entity_decode( $currency_entity, ENT_COMPAT, 'UTF-8' ),
 			),
 			'',
 			$value
@@ -284,8 +284,8 @@ class PodsField_Currency extends PodsField_Number {
 			array(
 				$currency_sign,
 				$currency_entity,
-				html_entity_decode( $currency_sign ),
-				html_entity_decode( $currency_entity ),
+				html_entity_decode( $currency_sign, ENT_COMPAT, 'UTF-8' ),
+				html_entity_decode( $currency_entity, ENT_COMPAT, 'UTF-8' ),
 			),
 			'',
 			$value

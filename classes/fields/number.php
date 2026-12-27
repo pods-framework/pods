@@ -256,7 +256,7 @@ class PodsField_Number extends PodsField {
 		$dot         = $format_args['dot'];
 
 		$check = str_replace(
-			array( $thousands, $dot, html_entity_decode( $thousands ) ),
+			array( $thousands, $dot, html_entity_decode( $thousands, ENT_COMPAT, 'UTF-8' ) ),
 			array( '', '.', '' ),
 			$value
 		);
@@ -291,7 +291,7 @@ class PodsField_Number extends PodsField {
 		if ( 'slider' !== pods_v( static::$type . '_format_type', $options ) ) {
 			// Slider only supports `1234.00` format so no need for replacing characters.
 			$value = str_replace(
-				array( $thousands, html_entity_decode( $thousands ), $dot, html_entity_decode( $dot ) ),
+				array( $thousands, html_entity_decode( $thousands, ENT_COMPAT, 'UTF-8' ), $dot, html_entity_decode( $dot, ENT_COMPAT, 'UTF-8' ) ),
 				array( '', '', '.', '.' ),
 				$value
 			);

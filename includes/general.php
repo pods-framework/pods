@@ -1674,6 +1674,43 @@ function pods_shortcode_query_var_affix( array $attributes ): string {
 }
 
 /**
+ * Sanitize Pods shortcode template output while allowing safe style tags.
+ *
+ * @since 3.3.9.6
+ *
+ * @param string $content Template output.
+ *
+ * @return string Sanitized template output.
+ */
+function pods_shortcode_sanitize_template_output( $content ) {
+	$allowed_html = wp_kses_allowed_html( 'post' );
+
+	if ( ! isset( $allowed_html['style'] ) ) {
+		$allowed_html['style'] = [
+			'type'  => true,
+			'media' => true,
+			'id'    => true,
+			'class' => true,
+		];
+	}
+
+	/**
+	 * Filter the allowed HTML for Pods shortcode template output.
+	 *
+	 * @since 3.3.9.6
+	 *
+	 * @param array  $allowed_html Allowed HTML tags and attributes for wp_kses().
+	 * @param string $content      Template output being sanitized.
+	 */
+	$allowed_html = (array) apply_filters( 'pods_shortcode_template_allowed_html', $allowed_html, $content );
+
+	// Restrict the filtered allowlist to safe tags.
+	unset( $allowed_html['script'], $allowed_html['noscript'] );
+
+	return wp_kses( $content, $allowed_html );
+}
+
+/**
  * Shortcode support for use anywhere that support WP Shortcodes.
  *
  * @since 2.7.13
@@ -2439,7 +2476,7 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 
 				if ( null !== $return_output ) {
 					if ( $template_override ) {
-						$return_output = wp_kses_post( $return_output );
+						$return_output = pods_shortcode_sanitize_template_output( $return_output );
 					}
 
 					$return .= $return_output;
@@ -2594,9 +2631,9 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 	$content = $pod->template( $tags['template'], $content, false, true );
 
 	if ( '' === trim( $content ) && ! empty( $tags['not_found'] ) ) {
-		$content = wp_kses_post( $pod->do_magic_tags( $tags['not_found'] ) );
+		$content = pods_shortcode_sanitize_template_output( $pod->do_magic_tags( $tags['not_found'] ) );
 	} elseif ( $template_override ) {
-		$content = wp_kses_post( $content );
+		$content = pods_shortcode_sanitize_template_output( $content );
 	}
 
 	// phpcs:ignore

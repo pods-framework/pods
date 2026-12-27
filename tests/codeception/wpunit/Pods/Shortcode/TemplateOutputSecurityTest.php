@@ -89,6 +89,76 @@ class TemplateOutputSecurityTest extends Pods_UnitTestCase {
 		parent::tearDown();
 	}
 
+	/**
+	 * Custom Pods templates render style tags while script tags stay filtered.
+	 */
+	public function test_shortcode_custom_template_allows_style_tags_and_strips_scripts() {
+		$this->pod->add( [
+			'name'        => 'Style Item',
+			'post_status' => 'publish',
+			'html_body'   => '',
+		] );
+
+		$output = pods_shortcode( [
+			'name'            => $this->pod_name,
+			'template_custom' => '<style>.foo{color:red}</style><div class="foo">Hi</div><script>alert(1)</script>',
+		] );
+
+		$this->assertStringContainsString( '<style>.foo{color:red}</style>', $output );
+		$this->assertStringContainsString( '<div class="foo">Hi</div>', $output );
+		$this->assertStringNotContainsString( '<script', $output );
+	}
+
+	/**
+	 * Custom Pods templates keep style tags while filtering script breakouts and inline handlers.
+	 */
+	public function test_shortcode_custom_template_style_tag_filters_script_breakouts_and_handlers() {
+		$this->pod->add( [
+			'name'        => 'Style Breakout Item',
+			'post_status' => 'publish',
+			'html_body'   => '',
+		] );
+
+		$output = pods_shortcode( [
+			'name'            => $this->pod_name,
+			'template_custom' => '<style>.foo{color:red}</style></style><script>alert(1)</script><img src="x" onerror="alert(2)">',
+		] );
+
+		$this->assertStringContainsString( '<style>.foo{color:red}</style>', $output );
+		$this->assertStringNotContainsString( '<script', $output );
+		$this->assertStringNotContainsString( 'onerror', $output );
+		$this->assertStringNotContainsString( 'alert(1)', $output );
+	}
+
+	/**
+	 * The template allowed HTML filter keeps script tags restricted.
+	 */
+	public function test_shortcode_template_allowed_html_filter_restricts_script_tags() {
+		$this->pod->add( [
+			'name'        => 'Style Filter Item',
+			'post_status' => 'publish',
+			'html_body'   => '',
+		] );
+
+		$filter = static function ( $allowed_html ) {
+			$allowed_html['script'] = [ 'src' => true ];
+
+			return $allowed_html;
+		};
+
+		add_filter( 'pods_shortcode_template_allowed_html', $filter );
+
+		$output = pods_shortcode( [
+			'name'            => $this->pod_name,
+			'template_custom' => '<style>.foo{color:red}</style><script src="https://example.com/x.js"></script>',
+		] );
+
+		remove_filter( 'pods_shortcode_template_allowed_html', $filter );
+
+		$this->assertStringContainsString( '<style>.foo{color:red}</style>', $output );
+		$this->assertStringNotContainsString( '<script', $output );
+	}
+
 	public function test_pod_once_template_blocked_outside_template_context() {
 		$payload = base64_encode( '<img id="pods-xss-002-trigger" src="x" onerror="alert(1)">' );
 

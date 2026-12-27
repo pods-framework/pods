@@ -2767,7 +2767,8 @@ class PodsField_Pick extends PodsField {
 					$params['where'] = null;
 				}
 
-				$params['from'] = 'pick/get_object_data';
+				$params['from']          = 'pick/get_object_data';
+				$params['fragment_info'] = $access_args;
 
 				$results = $search_data->select( $params );
 

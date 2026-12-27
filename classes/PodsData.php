@@ -701,12 +701,26 @@ class PodsData {
 					}
 
 					foreach ( $sql_fragment as $sql_fragment_to_check ) {
-						if (
-							! is_string( $sql_fragment_to_check )
-							|| empty( $params->from )
-							|| ! in_array( $params->from, $checked_from, true )
-							|| pods_access_sql_fragment_is_allowed( $sql_fragment_to_check, $fragment_context, $fragment_info, $params )
-						) {
+						if ( ! is_string( $sql_fragment_to_check ) ) {
+							continue;
+						}
+
+						$is_checked_from = (
+							! empty( $params->from )
+							&& in_array( $params->from, $checked_from, true )
+						);
+
+						if ( $is_checked_from ) {
+							// Full fragment checks already include non-SELECT denial.
+							$fragment_allowed = pods_access_sql_fragment_is_allowed( $sql_fragment_to_check, $fragment_context, $fragment_info, $params );
+						} elseif ( 'sql' === $fragment && '' !== $sql_fragment_to_check ) {
+							// Always deny non-SELECT sql overrides when from is not a checked caller.
+							$fragment_allowed = pods_access_sql_fragment_disallow_non_select( true, $sql_fragment_to_check, 'FULL SQL', $fragment_info, $params );
+						} else {
+							continue;
+						}
+
+						if ( $fragment_allowed ) {
 							continue;
 						}
 
@@ -715,12 +729,12 @@ class PodsData {
 							echo pods_get_access_admin_notice(
 								$fragment_info,
 								true,
-								esc_html( sprintf(
+								sprintf(
 									/* translators: %s is the fragment SQL clause that was not allowed */
-									__( 'This query contains disallowed SQL fragments. It has been disabled for security purposes. The disallowed fragment was for %1$s: %2$s', 'pods' ),
+									esc_html__( 'This query contains disallowed SQL fragments. It has been disabled for security purposes. The disallowed fragment was for "%1$s": %2$s', 'pods' ),
 									$fragment,
-									$sql_fragment_to_check
-								) )
+									'<pre>' . esc_html( $sql_fragment_to_check ) . '</pre>'
+								)
 							) ?: '';
 						}
 
@@ -1617,6 +1631,56 @@ class PodsData {
 					$joins = $this->traverse( $traverse, $params->fields, $params );
 				} elseif ( false !== $params->search ) {
 					$joins = $this->traverse( null, $params->fields, $params );
+				}
+
+				// Re-check rewritten clauses for dynamic/untrusted callers after relation rewrite.
+				$checked_from = [
+					'dynamic-embed',
+					'pick/get_object_data',
+				];
+
+				if (
+					empty( $params->bypass_fragment_checks )
+					&& ! empty( $params->from )
+					&& in_array( $params->from, $checked_from, true )
+				) {
+					$fragments_after_rewrite = [
+						'select'  => 'SELECT',
+						'where'   => 'WHERE',
+						'groupby' => 'GROUP BY',
+						'having'  => 'HAVING',
+						'orderby' => 'ORDER BY',
+					];
+
+					$fragment_info = ! empty( $params->fragment_info ) ? $params->fragment_info : [];
+
+					foreach ( $fragments_after_rewrite as $fragment => $fragment_context ) {
+						if ( empty( $params->{$fragment} ) ) {
+							continue;
+						}
+
+						$sql_fragment = (array) $params->{$fragment};
+
+						foreach ( $sql_fragment as $sql_key => $sql_fragment_to_check ) {
+							if ( ! is_string( $sql_fragment_to_check ) ) {
+								continue;
+							}
+
+							if ( pods_access_sql_fragment_is_allowed( $sql_fragment_to_check, $fragment_context, $fragment_info, $params ) ) {
+								continue;
+							}
+
+							if ( is_array( $params->{$fragment} ) ) {
+								unset( $params->{$fragment}[ $sql_key ] );
+							} else {
+								$params->{$fragment} = '';
+							}
+						}
+
+						if ( is_array( $params->{$fragment} ) ) {
+							$params->{$fragment} = array_values( $params->{$fragment} );
+						}
+					}
 				}
 			}
 		}//end if
@@ -3508,6 +3572,58 @@ class PodsData {
 
 		$is_pickable = in_array( $traverse['type'], [ 'pick', 'taxonomy' ], true );
 		$pick_object = pods_v( $traverse['type'] . '_object', $traverse );
+
+		// Limit user/usermeta traversal from dynamic embeds to safe leaf fields.
+		$traverse_params = $traverse_recurse['params'];
+		$checked_from    = [
+			'dynamic-embed',
+			'pick/get_object_data',
+		];
+
+		if (
+			! empty( $traverse_params->from )
+			&& in_array( $traverse_params->from, $checked_from, true )
+		) {
+			$leaf_field          = (string) end( $traverse_recurse['fields'] );
+			$allowed_user_leaves = [ 'ID', 'id', 'display_name' ];
+			$join_table          = isset( $table_info['table'] ) ? (string) $table_info['table'] : '';
+			$join_pod_type       = '';
+
+			if ( isset( $table_info['pod'] ) && is_array( $table_info['pod'] ) && isset( $table_info['pod']['type'] ) ) {
+				$join_pod_type = (string) $table_info['pod']['type'];
+			} elseif ( isset( $table_info['type'] ) ) {
+				$join_pod_type = (string) $table_info['type'];
+			}
+
+			$pod_type = ! empty( $pod_data['type'] ) ? (string) $pod_data['type'] : '';
+
+			$is_users_join = (
+				$wpdb->users === $join_table
+				|| 'user' === $join_pod_type
+				|| 'user' === $pick_object
+			);
+
+			$is_user_pod_meta = (
+				'user' === $pod_type
+				&& (
+					$meta_data_table
+					|| 'meta_value' === $leaf_field
+					|| (
+						! in_array( $traverse['type'], $tableless_field_types, true )
+						&& isset( $table_info['meta_table'] )
+						&& $wpdb->usermeta === $table_info['meta_table']
+					)
+				)
+			);
+
+			if ( $is_user_pod_meta && ! in_array( $leaf_field, $allowed_user_leaves, true ) ) {
+				return $joins;
+			}
+
+			if ( $is_users_join && ! in_array( $leaf_field, $allowed_user_leaves, true ) ) {
+				return $joins;
+			}
+		}
 
 		if ( 0 < $traverse_recurse['depth'] && 't' !== $traverse_recurse['joined'] ) {
 			if (

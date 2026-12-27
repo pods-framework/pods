@@ -907,6 +907,39 @@ function pods_access_bypass_private_post( $args ) {
 }
 
 /**
+ * Determine whether the current user can view a specific post ID.
+ *
+ * @since 3.3.9.6
+ *
+ * @param int $post_id The post ID.
+ *
+ * @return bool Whether the current user can view the post ID.
+ */
+function pods_access_can_view_post_id( $post_id ) {
+	$post_id = absint( $post_id );
+
+	if ( ! $post_id ) {
+		return false;
+	}
+
+	$post = get_post( $post_id );
+
+	if ( ! $post instanceof WP_Post ) {
+		return false;
+	}
+
+	$info = array(
+		'object_type' => 'post_type',
+		'object_name' => $post->post_type,
+		'item_id'     => $post_id,
+	);
+
+	// Only allow a post ID the current user can view.
+	return ! pods_access_bypass_post_with_password( $info )
+		&& ! pods_access_bypass_private_post( $info );
+}
+
+/**
  * Determine whether dynamic features can be used.
  *
  * @since 3.1.0
@@ -1338,10 +1371,8 @@ function pods_can_use_dynamic_feature_sql_clauses( $clause_type = null ) {
 		if ( is_string( $cached_allow_sql_clauses ) ) {
 			$allow_sql_clauses = $cached_allow_sql_clauses;
 		} else {
-			$first_pods_version = get_option( 'pods_framework_version_first' );
-			$first_pods_version = '' === $first_pods_version ? PODS_VERSION : $first_pods_version;
-
-			$allow_sql_clauses = pods_get_setting( 'dynamic_features_allow_sql_clauses', version_compare( $first_pods_version, '3.1.0-a-1', '<' ) ? 'simple' : '0' );
+			// Default off for every site; admins must explicitly enable SQL clauses.
+			$allow_sql_clauses = pods_get_setting( 'dynamic_features_allow_sql_clauses', '0' );
 
 			pods_transient_set( 'pods_dynamic_features_allow_sql_clauses', (string) $allow_sql_clauses );
 		}
@@ -2274,6 +2305,66 @@ function pods_access_bleep_data( $data, $additional_bleep_properties = array() )
 }
 
 /**
+ * Get the list of sensitive user field names.
+ *
+ * @since 3.3.9.3
+ *
+ * @return string[] The list of sensitive user field names.
+ */
+function pods_access_user_sensitive_fields() {
+	/**
+	 * Allow filtering the list of sensitive user field names.
+	 *
+	 * @since 3.3.9.3
+	 *
+	 * @param string[] $fields The list of sensitive user field names.
+	 */
+	return (array) apply_filters(
+		'pods_access_user_sensitive_fields',
+		array(
+			'user_email',
+			'user_login',
+			'user_nicename',
+			'user_url',
+		)
+	);
+}
+
+/**
+ * Determine whether the current user may display sensitive user data.
+ *
+ * @since 3.3.9.3
+ *
+ * @param null|int $reference_user_id The user ID being displayed. Defaults to the current user ID.
+ *
+ * @return bool Whether the current user may display sensitive user data (email, login, etc.)
+ */
+function pods_access_can_display_user_data( $reference_user_id = null ) {
+	$is_user_logged_in = is_user_logged_in();
+
+	$can_display = false;
+
+	if ( $is_user_logged_in ) {
+		$can_display = current_user_can( 'list_users' ) || current_user_can( 'edit_users' );
+
+		// Check whether info can be displayed for the current user's own account.
+		if ( ! $can_display && $reference_user_id && get_current_user_id() === $reference_user_id ) {
+			$can_display = true;
+		}
+	}
+
+	/**
+	 * Allow filtering whether the current user may display sensitive user data.
+	 *
+	 * @since 3.3.9.3
+	 *
+	 * @param bool     $can_display       Whether the current user may display sensitive user data.
+	 * @param int|null $reference_user_id The user ID being displayed. Defaults to the current user ID.
+	 */
+	return (bool) apply_filters( 'pods_access_allow_user_data', $can_display, $reference_user_id );
+}
+
+/**
  * Process the data and bleep anything that needs to be.
  *
  * @since 3.1.0
@@ -2339,10 +2430,13 @@ add_filter( 'pods_access_sql_fragment_is_allowed', 'pods_access_sql_fragment_dis
 add_filter( 'pods_access_sql_fragment_is_allowed', 'pods_access_sql_fragment_disallow_comments', 10, 2 );
 add_filter( 'pods_access_sql_fragment_is_allowed', 'pods_access_sql_fragment_disallow_unsafe_functions', 10, 2 );
 add_filter( 'pods_access_sql_fragment_is_allowed', 'pods_access_sql_fragment_disallow_unsafe_keywords', 10, 2 );
+add_filter( 'pods_access_sql_fragment_is_allowed', 'pods_access_sql_fragment_disallow_unsafe_hexadecimal', 10, 2 );
 add_filter( 'pods_access_sql_fragment_is_allowed', 'pods_access_sql_fragment_disallow_unsafe_tables', 10, 2 );
+add_filter( 'pods_access_sql_fragment_is_allowed', 'pods_access_sql_fragment_disallow_sensitive_columns', 10, 2 );
 add_filter( 'pods_access_sql_fragment_is_allowed', 'pods_access_sql_fragment_disallow_double_hyphens', 10, 2 );
-add_filter( 'pods_access_sql_fragment_is_allowed', 'pods_access_sql_fragment_disallow_subqueries', 10, 2 );
+add_filter( 'pods_access_sql_fragment_is_allowed', 'pods_access_sql_fragment_disallow_subqueries', 10, 5 );
 add_filter( 'pods_access_sql_fragment_is_allowed', 'pods_access_sql_fragment_disallow_post_status', 10, 5 );
+add_filter( 'pods_access_sql_fragment_is_allowed', 'pods_access_sql_fragment_disallow_non_select', 10, 5 );
 
 /**
  * Disallow parenthesis in SQL fragments that are not balanced at every position.
@@ -2457,6 +2551,9 @@ function pods_access_sql_fragment_disallow_unsafe_functions( $allowed, $sql ) {
 		'UNCOMPRESS',
 		'UNCOMPRESSED_LENGTH',
 
+		// Encoding / data extraction helpers that can reveal raw bytes or strings.
+		'ASCII',
+
 		// Error-based extraction (leak data through forced XPath / other errors).
 		'EXTRACTVALUE',
 		'UPDATEXML',
@@ -2467,6 +2564,21 @@ function pods_access_sql_fragment_disallow_unsafe_functions( $allowed, $sql ) {
 		// Common lib_mysqludf_sys UDFs.
 		'SYS_EXEC',
 		'SYS_EVAL',
+
+		// Lesser used string functions that aren't allowed.
+		'SUBSTRING',
+		'SUBSTR',
+		'MID',
+		'LEFT',
+		'RIGHT',
+
+		// Blind extraction / memory-exhaustion helpers.
+		'CHAR',
+		'REPEAT',
+		'LPAD',
+		'RPAD',
+		'REVERSE',
+		'ORD',
 	);
 
 	/**
@@ -2481,8 +2593,17 @@ function pods_access_sql_fragment_disallow_unsafe_functions( $allowed, $sql ) {
 
 	$unsafe_functions = array_unique( array_filter( array_merge( $unsafe_functions, $additional_unsafe_functions ) ) );
 
+	/*
+	 * Normalize the fragment before matching so that identifier quoting cannot
+	 * be used to evade the check, e.g. MySQL/MariaDB allow a quoted function
+	 * name to still be called as a function (e.g. "`SLEEP`(5)" or
+	 * "\"SLEEP\"(5)" when ANSI_QUOTES is active), and the quote marks can
+	 * also appear immediately before the function name with no whitespace.
+	 */
+	$normalized_sql = str_replace( array( '`', '"' ), '', $sql );
+
 	foreach ( $unsafe_functions as $unsafe_function ) {
-		if ( 1 === (int) preg_match( '/\s*' . preg_quote( $unsafe_function, '/' ) . '\s*\(/i', $sql ) ) {
+		if ( 1 === (int) preg_match( '/(?:^|[^\w])' . preg_quote( $unsafe_function, '/' ) . '\s*\(/i', $normalized_sql ) ) {
 			return false;
 		}
 	}
@@ -2505,11 +2626,17 @@ function pods_access_sql_fragment_disallow_unsafe_tables( $allowed, $sql ) {
 		return $allowed;
 	}
 
+	global $wpdb;
+
 	$unsafe_tables = array(
 		'mysql.',
 		'information_schema.',
 		'performance_schema.',
 		'sys.',
+		// Sensitive WordPress tables (prefix-aware).
+		$wpdb->users,
+		$wpdb->usermeta,
+		$wpdb->options,
 	);
 
 	/**
@@ -2530,13 +2657,91 @@ function pods_access_sql_fragment_disallow_unsafe_tables( $allowed, $sql ) {
 	 * "`information_schema`.`tables`" or "information_schema . tables" both
 	 * normalize to "information_schema.tables".
 	 */
-	$normalized_sql = str_replace( '`', '', $sql );
+	$normalized_sql = str_replace( array( '`', '"' ), '', $sql );
 	$normalized_sql = preg_replace( '/\s*\.\s*/', '.', $normalized_sql );
 
 	foreach ( $unsafe_tables as $unsafe_table ) {
 		if ( 1 === (int) preg_match( '/' . preg_quote( $unsafe_table, '/' ) . '/i', $normalized_sql ) ) {
 			return false;
 		}
+	}
+
+	return $allowed;
+}
+
+/**
+ * Get the list of sensitive SQL column names to disallow in fragments.
+ *
+ * @since 3.3.9.6
+ *
+ * @return string[] The list of sensitive column names.
+ */
+function pods_access_sql_sensitive_column_names() {
+	/**
+	 * Allow filtering the list of sensitive SQL column names to disallow.
+	 *
+	 * @since 3.3.9.6
+	 *
+	 * @param string[] $columns The list of sensitive column names.
+	 */
+	return array_values(
+		array_unique(
+			array_filter(
+				(array) apply_filters(
+					'pods_access_sql_sensitive_column_names',
+					array_merge(
+						array(
+							'user_pass',
+							'user_activation_key',
+							'post_password',
+							'session_tokens',
+						),
+						pods_access_user_sensitive_fields()
+					)
+				)
+			)
+		)
+	);
+}
+
+/**
+ * Determine whether a SQL fragment references a sensitive column name.
+ *
+ * @since 3.3.9.6
+ *
+ * @param string $sql The SQL fragment to check.
+ *
+ * @return bool Whether the fragment references a sensitive column.
+ */
+function pods_access_sql_fragment_has_sensitive_column( $sql ) {
+	$normalized_sql = str_replace( array( '`', '"' ), '', $sql );
+
+	foreach ( pods_access_sql_sensitive_column_names() as $column ) {
+		if ( 1 === (int) preg_match( '/(?:^|[^a-zA-Z0-9_])' . preg_quote( (string) $column, '/' ) . '(?:[^a-zA-Z0-9_]|$)/i', $normalized_sql ) ) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/**
+ * Disallow sensitive columns from being used in SQL fragments.
+ *
+ * @since 3.3.9.6
+ *
+ * @param bool   $allowed Whether the SQL fragment is allowed to be used.
+ * @param string $sql     The SQL fragment to check.
+ *
+ * @return bool Whether the SQL fragment is allowed to be used.
+ */
+function pods_access_sql_fragment_disallow_sensitive_columns( $allowed, $sql ) {
+	if ( ! $allowed ) {
+		return $allowed;
+	}
+
+	if ( pods_access_sql_fragment_has_sensitive_column( $sql ) ) {
+		return false;
 	}
 
 	return $allowed;
@@ -2639,10 +2844,40 @@ function pods_access_sql_fragment_disallow_unsafe_keywords( $allowed, $sql ) {
 
 	$unsafe_patterns = array_filter( $unsafe_patterns );
 
+	/*
+	 * Normalize the fragment before matching so that identifier quoting cannot
+	 * be used as a stand-in for whitespace between keywords, e.g. "LOAD`DATA`INFILE",
+	 * "LOAD\"DATA\"INFILE" (ANSI_QUOTES), or "INTO`OUTFILE`" all normalize to plain
+	 * keyword sequences that the patterns above can match against.
+	 */
+	$normalized_sql = str_replace( array( '`', '"' ), ' ', $sql );
+
 	foreach ( $unsafe_patterns as $unsafe_pattern ) {
-		if ( 1 === (int) preg_match( $unsafe_pattern, $sql ) ) {
+		if ( 1 === (int) preg_match( $unsafe_pattern, $normalized_sql ) ) {
 			return false;
 		}
+	}
+
+	return $allowed;
+}
+
+/**
+ * Disallow unsafe hexadecimal from being used in SQL fragments.
+ *
+ * @since 3.1.0
+ *
+ * @param bool   $allowed Whether the SQL fragment is allowed to be used.
+ * @param string $sql     The SQL fragment to check.
+ *
+ * @return bool Whether the SQL fragment is allowed to be used.
+ */
+function pods_access_sql_fragment_disallow_unsafe_hexadecimal( $allowed, $sql ) {
+	if ( ! $allowed ) {
+		return $allowed;
+	}
+
+	if ( 1 === (int) preg_match( '/0[xX][0-9a-fA-F]+/', $sql ) ) {
+		return false;
 	}
 
 	return $allowed;
@@ -2653,16 +2888,63 @@ function pods_access_sql_fragment_disallow_unsafe_keywords( $allowed, $sql ) {
  *
  * @since 3.1.0
  *
- * @param bool   $allowed Whether the SQL fragment is allowed to be used.
- * @param string $sql     The SQL fragment to check.
+ * @param bool        $allowed Whether the SQL fragment is allowed to be used.
+ * @param string      $sql     The SQL fragment to check.
+ * @param string      $context The SQL fragment context.
+ * @param array       $info    Pod information.
+ * @param object|null $params  The parameters passed to Pods::find() or PodsData::select().
  *
  * @return bool Whether the SQL fragment is allowed to be used.
  */
-function pods_access_sql_fragment_disallow_subqueries( $allowed, $sql ) {
+function pods_access_sql_fragment_disallow_subqueries( $allowed, $sql, $context = '', $info = array(), $params = null ) {
+	if ( ! $allowed ) {
+		return $allowed;
+	}
+
+	// Allow basic SQL context, other restrictions happen for that.
+	if ( 'FULL SQL' === $context ) {
+		return true;
+	}
+
 	return (
 		$allowed
-		&& 0 === (int) preg_match( '/\s*SELECT(\s|\()+/i', $sql )
+		&& 0 === (int) preg_match( '/(?:^|[^\w])SELECT\W/i', $sql )
 	);
+}
+
+/**
+ * Disallow SQL fragments that are not SELECT statements from being used in FULL SQL context.
+ *
+ * @since 3.3.9.6
+ *
+ * @param bool        $allowed Whether the SQL fragment is allowed to be used.
+ * @param string      $sql     The SQL fragment to check.
+ * @param string      $context The SQL fragment context.
+ * @param array       $info    Pod information.
+ * @param object|null $params  The parameters passed to Pods::find() or PodsData::select().
+ *
+ * @return bool Whether the SQL fragment is allowed to be used.
+ */
+function pods_access_sql_fragment_disallow_non_select( $allowed, $sql, $context, $info = array(), $params = null ) {
+	if ( ! $allowed ) {
+		return $allowed;
+	}
+
+	// Allow SQL fragments that are not in the FULL SQL context to be used, we can only check FULL SQL for operation info.
+	if ( 'FULL SQL' !== $context ) {
+		return true;
+	}
+
+	// Normalize the SQL fragment by removing control characters, BOM, and zero-width spaces.
+	$normalized = preg_replace( '/[\x00-\x1F\x7F\x{FEFF}\x{200B}-\x{200D}]+/u', ' ', $sql );
+
+	// If preg_replace failed, we must consider this disallowed.
+	if ( null === $normalized ) {
+		return false;
+	}
+
+	// Allow only full queries whose first keyword is SELECT.
+	return 1 === (int) preg_match( '/^\s*SELECT\b/i', $normalized );
 }
 
 /**

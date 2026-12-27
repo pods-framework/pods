@@ -1734,17 +1734,45 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 		$content = wp_kses_post( $tags['template_custom'] );
 	}
 
-	// Bypass custom select if it might be aliasing or selecting data we don't want to work with.
-	if (
-		! empty( $tags['select'] )
-		&& is_string( $tags['select'] )
-		&& (
-			false !== stripos( $tags['select'], 'user_pass' )
-			|| false !== stripos( $tags['select'], 'user_activation_key' )
-			|| false !== stripos( $tags['select'], 'post_password' )
-		)
-	) {
-		$tags['select'] = null;
+	// Map deprecated col onto field before normalizing field tags to strings.
+	if ( ! empty( $tags['col'] ) ) {
+		$tags['field'] = $tags['col'];
+
+		unset( $tags['col'] );
+	}
+
+	// Normalize and restrict field tags so they can only be strings.
+	$field_tags = array(
+		'field',
+		'related_field',
+		'link_field',
+	);
+
+	foreach ( $field_tags as $field_tag ) {
+		if ( ! isset( $tags[ $field_tag ] ) || is_string( $tags[ $field_tag ] ) ) {
+			continue;
+		}
+
+		if ( is_array( $tags[ $field_tag ] ) && isset( $tags[ $field_tag ]['name'] ) && is_string( $tags[ $field_tag ]['name'] ) && '' !== $tags[ $field_tag ]['name'] ) {
+			$tags[ $field_tag ] = $tags[ $field_tag ]['name'];
+		} else {
+			$tags[ $field_tag ] = null;
+		}
+
+		if ( ! is_string( $tags[ $field_tag ] ) ) {
+			$tags[ $field_tag ] = null;
+		}
+	}
+
+	// Clear clause tags that reference sensitive columns before fragment checks run.
+	foreach ( array( 'select', 'where', 'orderby', 'having' ) as $sql_clause_tag ) {
+		if (
+			! empty( $tags[ $sql_clause_tag ] )
+			&& is_string( $tags[ $sql_clause_tag ] )
+			&& pods_access_sql_fragment_has_sensitive_column( $tags[ $sql_clause_tag ] )
+		) {
+			$tags[ $sql_clause_tag ] = null;
+		}
 	}
 
 	$tags = apply_filters( 'pods_shortcode', $tags, $content, $original_tags );
@@ -1855,12 +1883,6 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 		}
 	}
 
-	if ( ! empty( $tags['col'] ) ) {
-		$tags['field'] = $tags['col'];
-
-		unset( $tags['col'] );
-	}
-
 	if ( ! empty( $tags['order'] ) ) {
 		$tags['orderby'] = $tags['order'];
 
@@ -1907,6 +1929,11 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 			if ( is_numeric( $id ) ) {
 				$id = absint( $id );
 			}
+		}
+
+		// Only allow scalar item ids/slugs from shortcode attributes.
+		if ( null !== $id && ! pods_is_valid_item_id( $id ) ) {
+			$id = null;
 		}
 	}//end if
 

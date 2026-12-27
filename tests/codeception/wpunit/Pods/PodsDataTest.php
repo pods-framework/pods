@@ -68,6 +68,23 @@ class PodsDataTest extends Pods_UnitTestCase {
 	}
 
 	/**
+	 * Invalid item IDs leave the row empty.
+	 *
+	 * @covers PodsData::__construct
+	 */
+	public function test_construct_with_invalid_id_leaves_row_empty() {
+		$data = new \PodsData( $this->pod_name, 'not a valid id!' );
+
+		$this->assertEmpty( $data->row );
+		$this->assertNotSame( $this->item_id, (int) $data->id );
+
+		$data = new \PodsData( $this->pod_name, '--malformed--slug--' );
+
+		$this->assertEmpty( $data->row );
+		$this->assertNotSame( $this->item_id, (int) $data->id );
+	}
+
+	/**
 	 * @covers PodsData::__construct
 	 */
 	public function test_construct_with_valid_numeric_string_id_fetches_item() {

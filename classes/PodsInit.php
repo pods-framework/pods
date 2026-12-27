@@ -534,11 +534,11 @@ class PodsInit {
 
 		$avatar = PodsForm::field_loader( 'avatar' );
 
-		if ( method_exists( $avatar, 'get_avatar' ) ) {
+		if ( $avatar && method_exists( $avatar, 'get_avatar' ) ) {
 			add_filter( 'get_avatar', [ $avatar, 'get_avatar' ], 10, 4 );
 		}
 
-		if ( method_exists( $avatar, 'get_avatar_data' ) ) {
+		if ( $avatar && method_exists( $avatar, 'get_avatar_data' ) ) {
 			add_filter( 'get_avatar_data', [ $avatar, 'get_avatar_data' ], 10, 2 );
 		}
 

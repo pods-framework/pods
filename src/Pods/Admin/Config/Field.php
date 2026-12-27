@@ -620,6 +620,10 @@ class Field extends Base {
 			 */
 			$field_type_object = PodsForm::field_loader( $type, $field_type_data['file'] );
 
+			if ( ! is_object( $field_type_object ) ) {
+				continue;
+			}
+
 			$field_type_vars = get_class_vars( get_class( $field_type_object ) );
 
 			if ( ! isset( $field_type_vars['pod_types'] ) ) {

@@ -1600,9 +1600,12 @@ class PodsForm {
 
 		if ( class_exists( $class_name ) ) {
 			$class = new $class_name();
-		} else {
+		} elseif ( class_exists( 'PodsField' ) ) {
 			$class      = new PodsField();
 			$class_name = 'PodsField';
+		} else {
+			// Plugin files may be temporarily incomplete while WordPress replaces the plugin during an update.
+			return null;
 		}
 
 		$class_vars = get_class_vars( $class_name );
@@ -1641,7 +1644,7 @@ class PodsForm {
 
 		$class = self::field_loader( $field_type );
 
-		if ( method_exists( $class, $method ) ) {
+		if ( is_object( $class ) && method_exists( $class, $method ) ) {
 			return call_user_func_array( array( $class, $method ), $args );
 		}
 

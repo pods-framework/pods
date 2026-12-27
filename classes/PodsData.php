@@ -35,6 +35,38 @@ use Pods\Whatsit\Object_Field;
 class PodsData {
 
 	/**
+	 * Validate an item ID or slug when the Pods validator function is temporarily unavailable.
+	 *
+	 * Mirrors pods_is_valid_item_id() / pods_create_slug() strict behavior during plugin updates.
+	 *
+	 * @param int|string|null $id          The item ID or slug to validate.
+	 * @param bool            $allow_empty Whether to allow empty values.
+	 *
+	 * @return bool Whether the value is a valid item ID or slug.
+	 */
+	private static function is_valid_item_id_fallback( $id, $allow_empty = false ) {
+		if ( null === $id || '' === $id || 0 === $id || '0' === $id ) {
+			return $allow_empty;
+		}
+
+		if ( is_int( $id ) ) {
+			return 0 <= $id;
+		}
+
+		if ( ! is_string( $id ) ) {
+			return false;
+		}
+
+		$value = function_exists( 'remove_accents' ) ? remove_accents( $id ) : $id;
+		$value = preg_replace( '/([_ \/])/', '-', trim( $value ) );
+		$value = preg_replace( '/([^0-9a-z\-])/', '', strtolower( $value ) );
+		$value = preg_replace( '/(\-){2,}/', '-', $value );
+		$value = trim( $value, '-' );
+
+		return $id === $value;
+	}
+
+	/**
 	 * @var PodsData
 	 */
 	public static $instance = null;
@@ -342,7 +374,7 @@ class PodsData {
 
 		if ( $this->pod_data && 'settings' === $this->pod_data['type'] ) {
 			$maybe_id_to_use = $this->pod_data['name'];
-		} elseif ( pods_is_valid_item_id( $id ) ) {
+		} elseif ( function_exists( 'pods_is_valid_item_id' ) ? pods_is_valid_item_id( $id ) : self::is_valid_item_id_fallback( $id ) ) {
 			$maybe_id_to_use = $id;
 		}
 

@@ -217,6 +217,10 @@ function pods_components() {
  * @since 2.0.0
  */
 function pods_admin() {
+	if ( ! class_exists( 'PodsAdmin' ) ) {
+		return null;
+	}
+
 	return PodsAdmin::init();
 }
 

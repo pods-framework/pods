@@ -42,6 +42,10 @@ class Service_Provider extends \Pods\Service_Provider_Base {
 
 		$pods_admin = pods_admin();
 
+		if ( ! $pods_admin ) {
+			return;
+		}
+
 		// Only hook into the integration if the requirements are met.
 		if ( ! $pods_admin->check_requirements( $requirements ) ) {
 			return;

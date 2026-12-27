@@ -657,10 +657,13 @@ function frontier_pseudo_magic_tags( $template, $data, $pod = null, $skip_unknow
 			$value = apply_filters( 'pods_do_magic_tags', $value, $field_name, $helper_name, $before, $after );
 
 			if ( is_array( $value ) ) {
+				/*
+				 * Guard against a null $pod; free-function closures have no $this.
+				 */
 				$value = pods_serial_comma(
 					$value, array(
 						'field'  => $field_name,
-						'fields' => $pod->fields,
+						'fields' => ( is_object( $pod ) && isset( $pod->fields ) ) ? $pod->fields : null,
 					)
 				);
 			}

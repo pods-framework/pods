@@ -5,7 +5,7 @@ Tags: pods, custom post types, custom taxonomies, content types, custom fields, 
 Requires at least: 5.7
 Tested up to: 6.2
 Requires PHP: 5.6
-Stable tag: 2.9.19.6
+Stable tag: 2.9.19.7
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -174,6 +174,24 @@ Are you looking to translate your Pods and Fields themselves? You'll want to ena
 Pods really wouldn't be where it is without all the contributions from our [donors](https://friends.pods.io) and [code/support contributors](https://github.com/pods-framework/pods/graphs/contributors).
 
 == Changelog ==
+
+= 2.9.19.7 - January 2nd, 2027 =
+
+IMPORTANT: Pods 2.9 and below are officially no longer be supported for security updates! Please upgrade to continue receiving security updates. Everyone is eligible for free priority support if you run into upgrade issues. Make this a priority in January 2027 or you may be leaving your sites vulnerable to future issues. Receive free priority upgrade support officially here: https://docs.pods.io/troubleshooting-pods/pods-upgrade-troubleshooting-and-priority-support/
+
+This is a major security hardening release covering multiple areas of the plugin. We recommend updating as soon as possible.
+
+Additional releases with these security fixes have been backported to each major version of Pods from Pods 2.7 and above to make it easy to update.
+
+* Security: SQL > Harden SQL limitations with special characters in clauses. (Wordfence PRISM - Wordfence, Karthik Ramakrishnan via Wordfence, @sc0ttkclark)
+* Security: SQL > Harden SQL limitations with unsafe function calls in clauses. (Karthik Ramakrishnan via Wordfence, Wordfence PRISM - Wordfence, @sc0ttkclark)
+* Security: SQL > Harden SQL fragment checks for sensitive WordPress tables. (Ayukiab via Patchstack, @sc0ttkclark)
+* Security: SQL > Disallow hexadecimal characters in certain SQL clauses. (Karthik Ramakrishnan via Wordfence, @sc0ttkclark)
+* Security: SQL > Harden dynamic-feature SQL clauses so relation paths cannot reach sensitive user columns, default SQL clause usage off for all sites, and expand unsafe SQL function checks. (0xzenko (RedDelta Labs) via Patchstack, @sc0ttkclark)
+* Security: Shortcodes / Blocks > Harden block attribute allowlisting and shortcode field tags so structured field values cannot override relationship query SQL. (0xzenko (RedDelta Labs) via Patchstack, @sc0ttkclark)
+* Security: Blocks / Shortcodes > Restrict podsContext overrides to editors, keep context values scalar, and reject non-scalar item ids before find(). (Jakub Herman via WPScan, @sc0ttkclark)
+* Security: Blocks > Only use a provided post ID when the current user can view it before shortcode render. (@sc0ttkclark)
+* Security: Field Display > Sanitize unregistered meta values when displayed without a field definition. (AndrewN via Patchstack, @sc0ttkclark)
 
 = 2.9.19.6 - December 17th, 2026 =
 

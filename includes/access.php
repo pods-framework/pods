@@ -2913,3 +2913,60 @@ function pods_access_form_nonce_present_in_request( $context = 'form', $group_ke
 
 	return is_string( $nonce );
 }
+
+/**
+ * Determine whether SQL clauses can be used with dynamic features.
+ *
+ * @since 3.1.0
+ *
+ * @param null|string $clause_type The clause type to check if allowed, if null used then it checks if any clauses are allowed.
+ *
+ * @return bool Whether SQL clauses can be used with dynamic features.
+ */
+function pods_can_use_dynamic_feature_sql_clauses( $clause_type = null ) {
+	// Set default to most simple clause type check (simple).
+	$clause_type = $clause_type ?: 'simple';
+
+	if ( ! in_array( $clause_type, array( 'simple', 'all' ), true ) ) {
+		return false;
+	}
+
+	if ( defined( 'PODS_DISABLE_SHORTCODE_SQL' ) ) {
+		// Honor the PODS_DISABLE_SHORTCODE_SQL constant value.
+		return ! PODS_DISABLE_SHORTCODE_SQL;
+	}
+
+	if ( defined( 'PODS_DYNAMIC_FEATURES_ALLOW_SQL_CLAUSES' ) ) {
+		$allow_sql_clauses = PODS_DYNAMIC_FEATURES_ALLOW_SQL_CLAUSES;
+	} else {
+		$cached_allow_sql_clauses = pods_transient_get( 'pods_dynamic_features_allow_sql_clauses' );
+
+		if ( is_string( $cached_allow_sql_clauses ) && in_array( $cached_allow_sql_clauses, array( 'simple', 'all' ), true ) ) {
+			$allow_sql_clauses = $cached_allow_sql_clauses;
+		} else {
+			$first_pods_version = get_option( 'pods_framework_version_first' );
+			$first_pods_version = '' === $first_pods_version ? PODS_VERSION : $first_pods_version;
+
+			$allow_sql_clauses = pods_get_setting( 'dynamic_features_allow_sql_clauses', version_compare( $first_pods_version, '3.1.0-a-1', '<' ) ? 'simple' : '0' );
+
+			if ( is_scalar( $allow_sql_clauses ) && in_array( (string) $allow_sql_clauses, array( 'simple', 'all' ), true ) ) {
+				pods_transient_set( 'pods_dynamic_features_allow_sql_clauses', (string) $allow_sql_clauses );
+			} else {
+				$allow_sql_clauses = '0';
+			}
+		}
+	}
+
+	if ( ! is_scalar( $allow_sql_clauses ) || ! in_array( (string) $allow_sql_clauses, array( 'simple', 'all' ), true ) ) {
+		return false;
+	}
+
+	$allow_sql_clauses = (string) $allow_sql_clauses;
+
+	// The "all" option is inclusive of "simple".
+	if ( 'simple' === $clause_type && 'all' === $allow_sql_clauses ) {
+		return true;
+	}
+
+	return $clause_type === $allow_sql_clauses;
+}

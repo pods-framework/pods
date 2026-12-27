@@ -356,6 +356,18 @@ class Item_List extends Base {
 	 * @return string The block content to render.
 	 */
 	public function render( $attributes = [], $content = '', $block = null ) {
+		// If the feature is disabled then return early.
+		if ( ! pods_can_use_dynamic_feature( 'display' ) ) {
+			return '';
+		}
+
+		// Only use a post ID the current user can view.
+		$requested_post_id = absint( pods_v( '_post_id', $attributes, 0, true ) );
+
+		if ( $requested_post_id && ! pods_access_can_view_post_id( $requested_post_id ) ) {
+			return '';
+		}
+
 		$attributes = $this->attributes( $attributes );
 		$attributes = array_map( 'pods_trim', $attributes );
 
@@ -380,8 +392,7 @@ class Item_List extends Base {
 			$attributes['name'] = $block->context['postType'];
 		}
 
-		$provided_post_id = $this->in_editor_mode( $attributes ) ? pods_v( 'post_id', 'get', 0, true ) : get_the_ID();
-		$provided_post_id = absint( pods_v( '_post_id', $attributes, $provided_post_id, true ) );
+		$provided_post_id = $this->get_provided_post_id( $attributes );
 
 		if ( empty( $attributes['name'] ) ) {
 			if (

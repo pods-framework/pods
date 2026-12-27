@@ -1818,6 +1818,10 @@ function pods_evaluate_tags_sql( $statement, $args = array() ) {
 	// Always turn off sanitization since we will prepare the statements.
 	$args['sanitize'] = false;
 
+	if ( empty( $args['context'] ) ) {
+		$args['context'] = 'sql';
+	}
+
 	$keys = array();
 	$values = array();
 
@@ -1987,7 +1991,9 @@ function pods_evaluate_tag( $tag, $args = array() ) {
 	// Handle Pod fields.
 	// The Pod will call this function without Pod param if no field is found.
 	if ( $pod instanceof Pods ) {
-		$value = $pod->do_magic_tags( '{@' . $tag . '}' );
+		$context = isset( $args['context'] ) ? (string) $args['context'] : 'shortcode';
+
+		$value = $pod->do_magic_tags( '{@' . $tag . '}', $context );
 
 		if ( ! $value ) {
 			if ( null === $fallback ) {

@@ -1056,14 +1056,35 @@ function pods_api_cache() {
  *
  * @since 2.7.16
  *
+ * @param string $context The evaluation context (shortcode, sql, template).
+ *
  * @return bool
  */
-function pods_shortcode_allow_evaluate_tags() {
-	if ( defined( 'PODS_SHORTCODE_ALLOW_EVALUATE_TAGS' ) && PODS_SHORTCODE_ALLOW_EVALUATE_TAGS ) {
-		return true;
+function pods_shortcode_allow_evaluate_tags( $context = 'shortcode' ) {
+	$allow_evaluate_tags = (
+		defined( 'PODS_SHORTCODE_ALLOW_EVALUATE_TAGS' )
+		&& PODS_SHORTCODE_ALLOW_EVALUATE_TAGS
+	);
+
+	// Auto-evaluate magic tags in block-rendered SQL clauses, where values are prepared as placeholders.
+	if (
+		! $allow_evaluate_tags
+		&& 'sql' === $context
+		&& function_exists( 'pods_render_is_in_block' )
+		&& pods_render_is_in_block()
+	) {
+		$allow_evaluate_tags = true;
 	}
 
-	return false;
+	/**
+	 * Allow filtering whether Pods shortcodes can evaluate magic tags in SQL clauses and IDs.
+	 *
+	 * @since 3.3.9.6
+	 *
+	 * @param bool   $allow_evaluate_tags Whether magic tag evaluation is allowed.
+	 * @param string $context             The evaluation context (shortcode, sql, template).
+	 */
+	return (bool) apply_filters( 'pods_shortcode_allow_evaluate_tags', $allow_evaluate_tags, $context );
 }
 
 /**
@@ -2138,10 +2159,11 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 
 		$can_use_dynamic_feature_all_sql_clauses    = pods_can_use_dynamic_feature_sql_clauses( 'all' );
 		$can_use_dynamic_feature_simple_sql_clauses = pods_can_use_dynamic_feature_sql_clauses( 'simple' );
-		$shortcode_allow_evaluate_tags              = pods_shortcode_allow_evaluate_tags();
+		$shortcode_allow_evaluate_tags              = pods_shortcode_allow_evaluate_tags( 'sql' );
 
 		$evaluate_tags_args = [
 			'use_current_pod' => true,
+			'context'         => 'sql',
 		];
 
 		if ( $tags['select'] && 0 < strlen( (string) $tags['select'] ) ) {

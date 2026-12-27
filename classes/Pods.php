@@ -4333,13 +4333,14 @@ class Pods implements Iterator {
 	/**
 	 * Replace magic tags with their values
 	 *
-	 * @param string $code The content to evaluate.
+	 * @param string $code    The content to evaluate.
+	 * @param string $context The evaluation context (shortcode, sql, template).
 	 *
 	 * @return string Code with Magic Tags evaluated
 	 *
 	 * @since 2.0.0
 	 */
-	public function do_magic_tags( $code ) {
+	public function do_magic_tags( $code, $context = 'shortcode' ) {
 
 		/**
 		 * Filters the Pods magic tags content before the default function.
@@ -4369,8 +4370,8 @@ class Pods implements Iterator {
 
 		return pods_magic_tags_replace_callback(
 			$code,
-			function ( $tag_inner, $default_helper ) {
-				return $this->process_magic_tags( $tag_inner, $default_helper );
+			function ( $tag_inner, $default_helper ) use ( $context ) {
+				return $this->process_magic_tags( $tag_inner, $default_helper, $context );
 			}
 		);
 	}
@@ -4381,12 +4382,13 @@ class Pods implements Iterator {
 	 * @param string|array $tag            The magic tag to process (inner content or preg match array).
 	 * @param string       $default_helper Optional default helper when none is specified in the tag
 	 *                                     (e.g. esc_attr when the tag is inside a quoted HTML attribute).
+	 * @param string       $context        The evaluation context (shortcode, sql, template).
 	 *
 	 * @return string Code with Magic Tags evaluated
 	 *
 	 * @since 2.0.2
 	 */
-	private function process_magic_tags( $tag, $default_helper = '' ) {
+	private function process_magic_tags( $tag, $default_helper = '', $context = 'shortcode' ) {
 
 		if ( is_array( $tag ) ) {
 			if ( ! isset( $tag[2] ) || '' === trim( (string) $tag[2] ) ) {
@@ -4440,7 +4442,7 @@ class Pods implements Iterator {
 		if (
 			! $value
 			&& ! is_numeric( $value )
-			&& pods_shortcode_allow_evaluate_tags()
+			&& pods_shortcode_allow_evaluate_tags( $context )
 			&& ! $this->fields( $field_name )
 		) {
 			// Do not pass before and after tags (key 2 and 3) or these get processed twice.

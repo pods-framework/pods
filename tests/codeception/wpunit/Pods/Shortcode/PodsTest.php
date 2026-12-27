@@ -219,6 +219,139 @@ class PodsTest extends Pods_UnitTestCase {
 		$this->assertEquals( '5', do_shortcode( '[pods name="' . $pod_name . '" where="t.number1=5" field="number1"]' ) );
 	}
 
+	/**
+	 * Block templates preserve literal magic tags.
+	 */
+	public function test_shortcode_item_list_block_template_does_not_auto_evaluate_magic_tags() {
+		$admin = get_userdata( 1 );
+
+		wp_set_current_user( 1 );
+		pods_set_render_is_in_block( true );
+
+		$output = pods_shortcode( [
+			'name'            => $this->pod_name,
+			'template_custom' => '{@user.user_email}',
+		] );
+
+		pods_set_render_is_in_block( false );
+
+		$this->assertStringNotContainsString( $admin->user_email, $output );
+	}
+
+	/**
+	 * Block SQL clauses evaluate magic tags as prepared placeholder values.
+	 */
+	public function test_shortcode_item_list_block_where_prepares_magic_tag_values() {
+		pods_update_setting( 'dynamic_features_allow_sql_clauses', 'all' );
+
+		$api = pods_api();
+
+		$api->save_field( [
+			'pod_id' => $this->pod_id,
+			'name'   => 'book_author_name',
+			'type'   => 'text',
+		] );
+
+		$user_id = $this->factory()->user->create( [
+			'role'         => 'subscriber',
+			'display_name' => "O'Brien\\\" OR 1=1",
+		] );
+
+		$display_name = get_userdata( $user_id )->display_name;
+
+		$this->pod->add( [
+			'name'        => 'The Hobbit',
+			'book_author_name' => $display_name,
+		] );
+
+		$this->pod->add( [
+			'name'        => 'Dune',
+			'book_author_name' => 'Other Author',
+		] );
+
+		wp_set_current_user( $user_id );
+		pods_set_render_is_in_block( true );
+
+		$output = pods_shortcode( [
+			'name'            => $this->pod_name,
+			'where'           => 't.book_author_name = "{@user.display_name}"',
+			'template_custom' => 'Book: {@name};',
+		] );
+
+		pods_set_render_is_in_block( false );
+
+		$this->assertStringContainsString( 'Book: The Hobbit', $output );
+		$this->assertStringNotContainsString( 'Book: Dune', $output );
+	}
+
+	/**
+	 * SQL clause magic tag evaluation applies to block-rendered shortcodes.
+	 */
+	public function test_shortcode_outside_block_does_not_evaluate_magic_tags_in_sql_clauses() {
+		pods_update_setting( 'dynamic_features_allow_sql_clauses', 'all' );
+
+		$api = pods_api();
+
+		$api->save_field( [
+			'pod_id' => $this->pod_id,
+			'name'   => 'book_author_email',
+			'type'   => 'text',
+		] );
+
+		$admin = get_userdata( 1 );
+
+		$this->pod->add( [
+			'name'         => 'The Hobbit',
+			'book_author_email' => $admin->user_email,
+		] );
+
+		wp_set_current_user( 1 );
+		pods_set_render_is_in_block( false );
+
+		$output = pods_shortcode( [
+			'name'            => $this->pod_name,
+			'where'           => 't.book_author_email = "{@user.user_email}"',
+			'template_custom' => 'Book: {@name}',
+		] );
+
+		$this->assertStringNotContainsString( 'Book: The Hobbit', $output );
+	}
+
+	/**
+	 * Block SQL clauses resolve current-user magic tags for matching books.
+	 */
+	public function test_shortcode_item_list_block_where_evaluates_user_email_magic_tag() {
+		pods_update_setting( 'dynamic_features_allow_sql_clauses', 'all' );
+
+		$api = pods_api();
+
+		$api->save_field( [
+			'pod_id' => $this->pod_id,
+			'name'   => 'book_author_email',
+			'type'   => 'text',
+		] );
+
+		$admin = get_userdata( 1 );
+
+		$this->pod->add( [
+			'name'         => 'The Lord of the Rings',
+			'book_author_email' => $admin->user_email,
+		] );
+
+		wp_set_current_user( 1 );
+		pods_set_render_is_in_block( true );
+
+		$output = pods_shortcode( [
+			'name'            => $this->pod_name,
+			'where'           => 't.book_author_email = "{@user.user_email}"',
+			'template_custom' => 'Book: {@name}',
+		] );
+
+		pods_set_render_is_in_block( false );
+
+		$this->assertStringContainsString( 'Book: The Lord of the Rings', $output );
+	}
+
 	public function test_shortcode_pods_with_non_public_cpt() {
 		pods_update_setting( 'dynamic_features_allow_sql_clauses', 'all' );
 

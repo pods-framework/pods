@@ -1367,7 +1367,32 @@ class PodsMeta {
 			$group_key = sanitize_title( $group['label'] );
 		}
 
-		return sanitize_key( $group_key );
+		$pod      = isset( $group['pod'] ) ? $group['pod'] : null;
+		$pod_name = '';
+
+		if (
+			( is_array( $pod ) || $pod instanceof \ArrayAccess )
+			&& ! empty( $pod['name'] )
+			&& is_scalar( $pod['name'] )
+		) {
+			$pod_name = sanitize_key( (string) $pod['name'] );
+		}
+
+		$group_key = sanitize_key( $group_key );
+
+		if ( '' !== $pod_name && '' !== $group_key ) {
+			$group_key = sprintf( '%s-%s', $pod_name, $group_key );
+		}
+
+		/**
+		 * Filter the meta nonce group key used for Pods meta box fields.
+		 *
+		 * @since 3.3.9.6
+		 *
+		 * @param string       $group_key Sanitized group key.
+		 * @param array|string $group     Group data.
+		 */
+		return sanitize_key( (string) apply_filters( 'pods_meta_nonce_group_key', $group_key, $group ) );
 	}
 
 	/**

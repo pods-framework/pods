@@ -365,8 +365,45 @@ class MetaTest extends Pods_UnitTestCase {
 		remove_action( 'pods_api_post_edit_pod_item', array( $this, '_track_hook' ) );
 	}
 
+	/**
+	 * Test get_meta_nonce_group_key() scopes group keys by pod name.
+	 */
+	public function test_meta_nonce_group_key_includes_pod_name() {
+		$method = new \ReflectionMethod( \PodsMeta::class, 'get_meta_nonce_group_key' );
+		$method->setAccessible( true );
+
+		$group_a = [
+			'name'  => 'book-details',
+			'label' => 'Book Details',
+			'pod'   => [ 'name' => 'book' ],
+		];
+		$group_b = [
+			'name'  => 'book-details',
+			'label' => 'Book Details',
+			'pod'   => [ 'name' => 'author' ],
+		];
+
+		$this->assertSame( 'book-book-details', $method->invoke( pods_meta(), $group_a ) );
+		$this->assertSame( 'author-book-details', $method->invoke( pods_meta(), $group_b ) );
+		$this->assertNotSame(
+			$method->invoke( pods_meta(), $group_a ),
+			$method->invoke( pods_meta(), $group_b )
+		);
+
+		$filter = static function () {
+			return 'bad key!';
+		};
+
+		add_filter( 'pods_meta_nonce_group_key', $filter );
+
+		$this->assertSame( 'badkey', $method->invoke( pods_meta(), $group_a ) );
+
+		remove_filter( 'pods_meta_nonce_group_key', $filter );
+	}
+
 	protected function _setup_nonce_fields( $pod_name, $id, $fields ) {
-		$nonce_field_names = pods_access_form_field_names( 'meta', $pod_name === 'user' ? null : 'test_meta_group' );
+		$group_key         = 'user' === $pod_name ? null : $this->pod_name . '-test_meta_group';
+		$nonce_field_names = pods_access_form_field_names( 'meta', $group_key );
 
 		$nonce_fields = pods_access_get_nonce_fields(
 			$pod_name,

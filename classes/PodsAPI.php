@@ -12113,6 +12113,24 @@ class PodsAPI {
 
 			// On edit, skip fields that were not submitted so omitted keys do not clear existing values.
 			if ( $is_edit && ! array_key_exists( $field_key, $form_params_for_keys ) ) {
+				/*
+				 * Browsers never submit an unchecked checkbox, so a Yes/No field shown as a checkbox
+				 * that is missing here was unchecked: save it as "No" instead of keeping the old value.
+				 * Read-only and conditional fields can be missing for other reasons, so they are kept.
+				 */
+				$field_obj = ! empty( $obj->pod_data ) ? $obj->pod_data->get_field( $field ) : null;
+
+				if (
+					$field_obj
+					&& 'boolean' === $field_obj->get_type()
+					&& 'checkbox' === $field_obj->get_arg( 'boolean_format_type', 'checkbox' )
+					&& ! filter_var( $field_obj->get_arg( 'read_only', false ), FILTER_VALIDATE_BOOLEAN )
+					&& ! filter_var( $field_obj->get_arg( 'read_only_restricted', false ), FILTER_VALIDATE_BOOLEAN )
+					&& ! $field_obj->is_conditional_logic_enabled()
+				) {
+					$data[ $field ] = '0';
+				}
+
 				continue;
 			}
 

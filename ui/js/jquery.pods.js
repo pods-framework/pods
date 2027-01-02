@@ -2,6 +2,50 @@
 ( function ( $ ) {
     var pods_changed = false,
         pods_form_field_names = [],
+        /**
+         * Whether FormData already has this field name or any indexed key under it.
+         *
+         * @param {FormData} formData Form data object.
+         * @param {string}   fieldName Field name without trailing [].
+         * @returns {boolean} True when the field was already appended.
+         */
+        pods_form_data_has_field = function ( formData, fieldName ) {
+            if ( ! fieldName || 'function' !== typeof formData.has ) {
+                return false;
+            }
+
+            if ( formData.has( fieldName ) || formData.has( fieldName + '[]' ) ) {
+                return true;
+            }
+
+            var prefix = fieldName + '[';
+
+            // FormData.keys() is available in browsers that support FormData iteration.
+            if ( 'function' === typeof formData.keys ) {
+                var keys = formData.keys(),
+                    next = keys.next();
+
+                while ( ! next.done ) {
+                    if ( next.value === fieldName || 0 === String( next.value ).indexOf( prefix ) ) {
+                        return true;
+                    }
+
+                    next = keys.next();
+                }
+            }
+
+            return false;
+        },
+        /**
+         * Whether an unchecked checkbox is a Yes/No-style control that should post 0.
+         *
+         * @param {jQuery} $el Checkbox input.
+         * @returns {boolean} True when this should send 0 instead of being skipped.
+         */
+        pods_is_boolean_checkbox = function ( $el ) {
+            return $el.is( '.pods-form-ui-field-type-boolean' )
+                || 0 < $el.closest( '.pods-checkbox-pick--single' ).length;
+        },
         methods = {
             validate : function () {
                 var $containers = $( 'form.pods-submittable' ),
@@ -103,7 +147,8 @@
                             var val = $el.val();
 
                             if ( $el.is( 'input[type=checkbox]' ) && !$el.is( ':checked' ) ) {
-                                if ( 1 == val )
+                                // Yes/No checkboxes should post 0; other unchecked boxes are skipped.
+                                if ( 1 == val || pods_is_boolean_checkbox( $el ) )
                                     val = 0;
                                 else
                                     return true; // This input isn't a boolean, continue the loop
@@ -193,7 +238,8 @@
 
                         if ( 'undefined' != typeof field_name && null !== field_name && '' != field_name && 0 != field_name.indexOf( 'field_data[' ) ) {
                             if ( $el.is( 'input[type=checkbox]' ) && !$el.is( ':checked' ) ) {
-                                if ( $el.is( '.pods-boolean' ) || $el.is( '.pods-form-ui-field-type-boolean') )
+                                // Yes/No checkboxes should post 0; other unchecked boxes are skipped.
+                                if ( pods_is_boolean_checkbox( $el ) )
                                     value = 0;
                                 else
                                     return true; // This input isn't a boolean, continue the loop
@@ -236,13 +282,56 @@
                         }
                     } );
 
+					// Empty multi checkbox groups and multi-selects still need a posted key.
+					$submittable.find( '.pods-checkbox-pick, .pods-pick-checkbox' ).each( function () {
+						const $group = $( this );
+
+						if ( $group.is( '.pods-checkbox-pick--single' ) || 0 < $group.find( '.pods-checkbox-pick--single' ).length ) {
+							return;
+						}
+
+						if ( 0 < $group.find( 'input[type=checkbox]:checked' ).length ) {
+							return;
+						}
+
+						const $first = $group.find( 'input[type=checkbox]' ).first();
+						let emptyName = $first.prop( 'name' ) || '';
+
+						emptyName = emptyName.replace( /\[\d+\]$/, '' ).replace( /\[\]$/, '' );
+
+						if ( ! emptyName || pods_form_data_has_field( postdata, emptyName ) ) {
+							return;
+						}
+
+						postdata.append( emptyName, '' );
+					} );
+
+					$submittable.find( 'select[multiple]' ).each( function () {
+						const $select = $( this );
+						let emptyName = $select.prop( 'name' ) || '';
+						const selected = $select.val();
+
+						emptyName = emptyName.replace( /\[\]$/, '' );
+
+						if ( ! emptyName || pods_form_data_has_field( postdata, emptyName ) ) {
+							return;
+						}
+
+						if ( selected && selected.length ) {
+							return;
+						}
+
+						postdata.append( emptyName, '' );
+					} );
+
 					// Check for valid fields from DFV next.
 					if (
-						valid_form
-						&& '' !== podName
+						'' !== podName
 						&& 'undefined' !== typeof podName
 						&& '' !== itemId
 						&& 'undefined' !== typeof itemId
+						&& 'undefined' !== typeof window.PodsDFV
+						&& 'function' === typeof window.PodsDFV.getFieldValuesWithConfigs
 					) {
 						const dfvFields = window.PodsDFV.getFieldValuesWithConfigs( podName, itemId, formCounter );
 
@@ -252,11 +341,47 @@
 								// Check for required fields.
 								let fieldRequired = field?.fieldConfig?.required ?? false;
 								let fieldValue = field?.value ?? '';
+								const fieldConfig = field?.fieldConfig || {};
+								const fieldType = fieldConfig.type || '';
+								const htmlName = fieldConfig.htmlAttr?.name || fieldConfig.name || fieldName;
 
-								if ( Boolean( fieldRequired ) && '0' !== fieldRequired ) {
-									if ( '' === fieldValue || null === fieldValue || undefined === fieldValue ) {
+								if ( valid_form && Boolean( fieldRequired ) && '0' !== fieldRequired ) {
+									if ( '' === fieldValue || null === fieldValue || undefined === fieldValue || ( Array.isArray( fieldValue ) && ! fieldValue.length ) ) {
 										valid_form = false;
 									}
+								}
+
+								if ( ! htmlName || pods_form_data_has_field( postdata, htmlName ) ) {
+									return;
+								}
+
+								// Post empty/0 for DFV fields that browsers leave out when cleared.
+								const booleanFormat = fieldConfig.boolean_format_type || 'checkbox';
+								const isBooleanCheckbox = 'boolean' === fieldType && 'checkbox' === booleanFormat;
+								const isFileField = 'file' === fieldType || 'avatar' === fieldType;
+								let isOmitPick = false;
+
+								if ( 'pick' === fieldType ) {
+									const pickFormatType = fieldConfig.pick_format_type || 'single';
+									const pickFormat = ( 'multi' === pickFormatType )
+										? ( fieldConfig.pick_format_multi || 'list' )
+										: ( fieldConfig.pick_format_single || 'dropdown' );
+
+									isOmitPick = -1 !== [ 'checkbox', 'multiselect', 'list', 'autocomplete' ].indexOf( pickFormat );
+								}
+
+								if ( ! isBooleanCheckbox && ! isFileField && ! isOmitPick ) {
+									return;
+								}
+
+								if ( isBooleanCheckbox ) {
+									postdata.append( htmlName, ( '1' === String( fieldValue ) || true === fieldValue ) ? '1' : '0' );
+								} else if ( Array.isArray( fieldValue ) && fieldValue.length ) {
+									fieldValue.forEach( ( subvalue, index ) => {
+										postdata.append( htmlName + '[' + index + ']', subvalue );
+									} );
+								} else {
+									postdata.append( htmlName, '' );
 								}
 							} );
 						}

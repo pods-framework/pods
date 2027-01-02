@@ -871,12 +871,12 @@ class Pods_Templates extends PodsComponent {
 			$out = $code;
 		}
 
-		if ( '' !== trim( $out ) ) {
+		if ( '' !== trim( (string) $out ) ) {
 			$out = $obj->do_magic_tags( $out );
 		}
 
 		// Prevent blank whitespace from being output if nothing came through.
-		if ( '' === trim( $out ) ) {
+		if ( '' === trim( (string) $out ) ) {
 			$out = '';
 		}
 

@@ -84,6 +84,16 @@ class GeneralTest extends Pods_UnitTestCase {
 		$this->assertStringNotContainsString( '[audio src=x]', $result );
 	}
 
+	public function test_pods_escape_shortcodes_in_html_encodes_nested_bracket_tags() {
+		$html = '<script type="application/json">{"name":"[audio src=x t=[]","items":[1,2]}</script>';
+
+		$result = pods_escape_shortcodes_in_html( $html );
+
+		$this->assertStringContainsString( '&#091;audio src=x t=&#091;&#093;', $result );
+		$this->assertStringContainsString( '"items":[1,2]', $result );
+		$this->assertStringNotContainsString( '[audio src=x t=[]', $result );
+	}
+
 	public function test_pods_message_encodes_shortcode_brackets() {
 		$html = pods_message( '[audio src=x]', 'error', true );
 

@@ -717,4 +717,19 @@ class PodsTest extends Pods_UnitTestCase {
 		$this->assertStringContainsString( '<!-- pods:access-notices/admin/message ', $output );
 		$this->assertStringContainsString( '<form', $output );
 	}
+
+	/**
+	 * @covers Pods::filters
+	 */
+	public function test_pods_filters_escapes_shortcode_brackets_in_search() {
+		$_GET[ $this->pod->search_var ] = '[audio src=x]';
+
+		$output = $this->pod->filters();
+
+		unset( $_GET[ $this->pod->search_var ] );
+
+		$this->assertStringContainsString( '&#091;audio src=x&#093;', $output );
+		$this->assertStringNotContainsString( '[audio src=x]', $output );
+		$this->assertSame( $output, do_shortcode( $output ) );
+	}
 }

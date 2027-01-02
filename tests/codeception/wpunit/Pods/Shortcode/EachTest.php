@@ -290,4 +290,143 @@ class EachTest extends Pods_UnitTestCase {
 
 		$this->assertEquals( '/1_1//2_4//3_9//4_16//5_25/', do_shortcode( "[test_each_recurse][pod_sub_template pod='{$pod_name}' id='{$main_id}' field='related_field']{$content}[/pod_sub_template][/test_each_recurse]" ) );
 	}
+
+	/**
+	 * [each] must render through the real Pods template path without a pre-set template flag.
+	 *
+	 * Covers the 3.3.9.3 pods_doing_template() gate: production rendering sets context inside
+	 * Pods_Templates::do_template(), so callers should not need to set it themselves.
+	 */
+	public function test_each_via_pod_template_sets_context() {
+		$this->assertNotFalse( $this->pod );
+		$this->assertTrue( class_exists( 'Pods_Templates' ) );
+
+		$sub_ids = [];
+
+		for ( $x = 1; $x <= 3; $x++ ) {
+			$sub_ids[] = $this->pod->add( [
+				'post_status' => 'publish',
+				'post_title'  => __FUNCTION__ . ': sub post ' . $x,
+				'number1'     => $x,
+				'number2'     => $x * $x,
+			] );
+		}
+
+		$main_id = $this->pod->add( [
+			'post_status'   => 'publish',
+			'post_title'    => __FUNCTION__ . ': main post',
+			'number1'       => 123,
+			'number2'       => 456,
+			'related_field' => $sub_ids,
+		] );
+
+		pods_doing_template( false );
+
+		$this->assertFalse( pods_doing_template() );
+
+		$this->pod->fetch( $main_id );
+
+		$output = $this->pod->template(
+			null,
+			'[each related_field]/{@number1}_{@number2}/[/each]'
+		);
+
+		$this->assertFalse( pods_doing_template() );
+		$this->assertStringContainsString( '/1_1/', $output );
+		$this->assertStringContainsString( '/2_4/', $output );
+		$this->assertStringContainsString( '/3_9/', $output );
+	}
+
+	/**
+	 * Multi-file [each] support-report shape: loop tags plus singular {@field._img}.
+	 */
+	public function test_each_file_field_support_report_shape() {
+		$this->assertNotFalse( $this->pod );
+		$this->assertTrue( class_exists( 'Pods_Templates' ) );
+
+		$image_path = codecept_data_dir( 'images/zoltar.jpg' );
+
+		$image_ids   = [];
+		$image_ids[] = $this->factory()->attachment->create_upload_object( $image_path );
+		$image_ids[] = $this->factory()->attachment->create_upload_object( $image_path );
+
+		wp_update_post( [
+			'ID'         => $image_ids[0],
+			'post_title' => __FUNCTION__ . ' Image A',
+		] );
+		wp_update_post( [
+			'ID'         => $image_ids[1],
+			'post_title' => __FUNCTION__ . ' Image B',
+		] );
+
+		$main_id = $this->pod->add( [
+			'post_status' => 'publish',
+			'post_title'  => __FUNCTION__ . ': main post',
+			'images'      => $image_ids,
+		] );
+
+		pods_doing_template( false );
+
+		$this->pod->fetch( $main_id );
+
+		$singular = $this->pod->do_magic_tags( '{@images._img}' );
+
+		$this->assertNotSame( '', trim( (string) $singular ) );
+		$this->assertStringContainsString( '<img', (string) $singular );
+		$this->assertStringNotContainsString( 'pods:access-notices', (string) $singular );
+
+		$output = $this->pod->template(
+			null,
+			'[each images]<span class="each-file">{@ID}:{@post_title}</span>{@_img}[/each]'
+		);
+
+		$this->assertFalse( pods_doing_template() );
+
+		foreach ( $image_ids as $image_id ) {
+			$this->assertStringContainsString(
+				'<span class="each-file">' . $image_id . ':' . get_the_title( $image_id ) . '</span>',
+				$output
+			);
+		}
+
+		$this->assertStringContainsString( '<img', $output );
+	}
+
+	/**
+	 * Bare [each]/pod_sub_template is blocked outside template context; magic tags still work.
+	 */
+	public function test_each_blocked_outside_template_context_while_magic_tags_work() {
+		$this->assertNotFalse( $this->pod );
+
+		$image_path = codecept_data_dir( 'images/zoltar.jpg' );
+		$image_ids  = [
+			$this->factory()->attachment->create_upload_object( $image_path ),
+			$this->factory()->attachment->create_upload_object( $image_path ),
+		];
+
+		$main_id = $this->pod->add( [
+			'post_status' => 'publish',
+			'post_title'  => __FUNCTION__ . ': main post',
+			'images'      => $image_ids,
+		] );
+
+		pods_doing_template( false );
+
+		$this->pod->fetch( $main_id );
+
+		$magic = $this->pod->do_magic_tags( '{@images._img}' );
+
+		$this->assertNotSame( '', trim( (string) $magic ) );
+		$this->assertStringContainsString( '<img', (string) $magic );
+
+		$content = base64_encode( '<span class="blocked-each">{@ID}</span>' );
+
+		$each_output = do_shortcode(
+			"[pod_sub_template pod='{$this->pod_name}' id='{$main_id}' field='images']{$content}[/pod_sub_template]"
+		);
+
+		$this->assertSame( '', $each_output );
+		$this->assertStringNotContainsString( 'blocked-each', $each_output );
+		$this->assertFalse( pods_doing_template() );
+	}
 }

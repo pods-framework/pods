@@ -729,6 +729,9 @@ function frontier_pseudo_magic_tags( $template, $data, $pod = null, $skip_unknow
 			}
 
 			if ( null !== $value && false !== $value ) {
+				// Neutralize shortcode brackets in substituted values.
+				$value = pods_escape_shortcode_brackets( (string) $value );
+
 				return $before . $value . $after;
 			}
 

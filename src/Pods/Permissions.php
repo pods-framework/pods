@@ -31,6 +31,15 @@ class Permissions {
 		// Get current user ID if needed.
 		if ( null === $user ) {
 			$user = is_user_logged_in() ? get_current_user_id() : false;
+
+			// Resolve the Application Password user during REST requests before the current user is set.
+			if ( ! $user ) {
+				$application_password_user_id = $this->get_application_password_user_id();
+
+				if ( 0 < $application_password_user_id ) {
+					$user = $application_password_user_id;
+				}
+			}
 		}
 
 		// Get user object if we have an ID.
@@ -43,6 +52,37 @@ class Permissions {
 		}
 
 		return $user;
+	}
+
+	/**
+	 * Resolve the Application Password user ID for the current REST request.
+	 *
+	 * @since 3.3.9.6
+	 *
+	 * @return int The user ID, or 0 outside REST requests.
+	 */
+	private function get_application_password_user_id(): int {
+		if ( ! function_exists( 'wp_validate_application_password' ) ) {
+			return 0;
+		}
+
+		$is_rest_request = function_exists( 'wp_is_serving_rest_request' )
+			? wp_is_serving_rest_request()
+			: ( defined( 'REST_REQUEST' ) && REST_REQUEST );
+
+		if ( ! $is_rest_request ) {
+			return 0;
+		}
+
+		$application_password_user_id = pods_static_cache_get( 'application_password_user_id', \PodsView::class );
+
+		if ( false === $application_password_user_id ) {
+			$application_password_user_id = max( 0, (int) wp_validate_application_password( 0 ) );
+
+			pods_static_cache_set( 'application_password_user_id', $application_password_user_id, \PodsView::class );
+		}
+
+		return max( 0, (int) $application_password_user_id );
 	}
 
 	/**
@@ -68,10 +108,19 @@ class Permissions {
 		} elseif ( $this->is_admin_only( $object ) ) {
 			$user_has_permission = $this->is_user_an_admin( null, $user );
 		} else {
+			$is_logged_in = is_user_logged_in();
+
+			if ( ! $is_logged_in && $user instanceof WP_User ) {
+				// Match the resolved Application Password user during REST initialization.
+				$application_password_user_id = $this->get_application_password_user_id();
+
+				$is_logged_in = $application_password_user_id && (int) $user->ID === $application_password_user_id;
+			}
+
 			$user_has_permission = (
 				(
 					! $this->is_logged_in_only( $object )
-					|| is_user_logged_in()
+					|| $is_logged_in
 				)
 				&& ! $this->are_roles_restricted_for_user( $object, $user )
 				&& ! $this->are_capabilities_restricted_for_user( $object, $user )

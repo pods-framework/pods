@@ -1256,7 +1256,8 @@ class PodsField {
 			}
 		}
 
-		return strip_shortcodes( $value );
+		// Escape remaining brackets so nested tags cannot rebuild after a single strip pass.
+		return pods_escape_shortcode_brackets( strip_shortcodes( $value ) );
 	}
 
 	/**
@@ -1277,6 +1278,13 @@ class PodsField {
 
 			return $value;
 		}
+
+		// Avoid PHP 8.1+ trim()/preg_replace() deprecations on null.
+		if ( null === $value ) {
+			return $value;
+		}
+
+		$value = (string) $value;
 
 		$trim             = true;
 		$trim_p_brs       = false;

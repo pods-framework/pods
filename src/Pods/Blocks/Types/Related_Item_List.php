@@ -279,6 +279,13 @@ class Related_Item_List extends Base {
 			return '';
 		}
 
+		// Only use a post ID the current user can view.
+		$requested_post_id = absint( pods_v( '_post_id', $attributes, 0, true ) );
+
+		if ( $requested_post_id && ! pods_access_can_view_post_id( $requested_post_id ) ) {
+			return '';
+		}
+
 		$attributes = $this->attributes( $attributes );
 		$attributes = array_map( 'pods_trim', $attributes );
 
@@ -319,14 +326,13 @@ class Related_Item_List extends Base {
 			$attributes['use_current'] = false;
 		}
 
-		$provided_post_id = $this->in_editor_mode( $attributes ) ? pods_v( 'post_id', 'get', 0, true ) : get_the_ID();
-		$provided_post_id = absint( pods_v( '_post_id', $attributes, $provided_post_id, true ) );
+		$provided_post_id = $this->get_provided_post_id( $attributes );
 
 		if ( $attributes['use_current'] && $block instanceof WP_Block && ! empty( $block->context['postType'] ) ) {
 			// Detect post type / ID from context.
 			$attributes['name'] = $block->context['postType'];
 
-			if ( ! empty( $block->context['postId'] ) ) {
+			if ( ! empty( $block->context['postId'] ) && pods_is_valid_item_id( $block->context['postId'] ) ) {
 				$attributes['slug'] = $block->context['postId'];
 
 				unset( $attributes['use_current'] );
@@ -361,14 +367,15 @@ class Related_Item_List extends Base {
 
 		if ( '' !== $content ) {
 			if ( ! empty( $attributes['content_before'] ) ) {
-				$content = $attributes['content_before'] . $content;
+				$content = wp_kses_post( $attributes['content_before'] ) . $content;
 			}
 
 			if ( ! empty( $attributes['content_after'] ) ) {
-				$content .= $attributes['content_after'];
+				$content .= wp_kses_post( $attributes['content_after'] );
 			}
 		}
 
-		return $content;
+		// Neutralize shortcode-like tags before the_content runs do_shortcode.
+		return pods_escape_shortcodes_in_html( $content );
 	}
 }

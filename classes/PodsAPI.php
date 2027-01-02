@@ -2062,11 +2062,33 @@ class PodsAPI {
 		}
 
 		if ( 'post_type' === $pod['type'] ) {
-			// Max length for post types are 20 characters
-			$pod['name'] = substr( $pod['name'], 0, 20 );
+			$max_length = 20;
+
+			if ( $max_length < strlen( (string) $pod['name'] ) ) {
+				return pods_error(
+					sprintf(
+						// translators: %1$s is the post type name, %2$d is the max length.
+						__( 'Post Type name "%1$s" exceeds the WordPress limit of %2$d characters. Please use a shorter name.', 'pods' ),
+						$pod['name'],
+						$max_length
+					),
+					$this
+				);
+			}
 		} elseif ( 'taxonomy' === $pod['type'] ) {
-			// Max length for taxonomies are 32 characters
-			$pod['name'] = substr( $pod['name'], 0, 32 );
+			$max_length = 32;
+
+			if ( $max_length < strlen( (string) $pod['name'] ) ) {
+				return pods_error(
+					sprintf(
+						// translators: %1$s is the taxonomy name, %2$d is the max length.
+						__( 'Taxonomy name "%1$s" exceeds the WordPress limit of %2$d characters. Please use a shorter name.', 'pods' ),
+						$pod['name'],
+						$max_length
+					),
+					$this
+				);
+			}
 		}
 
 		$params->id   = $pod['id'];
@@ -5531,47 +5553,45 @@ class PodsAPI {
 						$pick_limit = 1;
 					}
 
-					// Allow only submitted values for all simple pick objects.
-					if ( in_array( pods_v( 'pick_object', $field_data ), $simple_tableless_objects, true ) ) {
-						$custom = PodsForm::field_method( $field_data['type'], 'data', $field_data['name'], $value, $field_data, $pod, $params->id, false );
+					// Allow only submitted values that exist in the simple pick data set.
+					$custom = PodsForm::field_method( $field_data['type'], 'data', $field_data['name'], $value, $field_data, $pod, $params->id, false );
 
-						if ( empty( $value ) || empty( $custom ) ) {
-							$value = '';
-						} elseif ( ! empty( $custom ) ) {
-							if ( ! is_array( $custom ) ) {
-								$custom = explode( "\n", $custom );
+					if ( empty( $value ) || empty( $custom ) ) {
+						$value = '';
+					} elseif ( ! empty( $custom ) ) {
+						if ( ! is_array( $custom ) ) {
+							$custom = explode( "\n", $custom );
 
-								$custom_values = [];
+							$custom_values = [];
 
-								foreach ( $custom as $c => $cv ) {
-									if ( is_string( $cv ) && 0 < strlen( $cv ) ) {
-										$custom_label = explode( '|', $cv );
+							foreach ( $custom as $c => $cv ) {
+								if ( is_string( $cv ) && 0 < strlen( $cv ) ) {
+									$custom_label = explode( '|', $cv );
 
-										if ( ! isset( $custom_label[1] ) ) {
-											$custom_label[1] = $custom_label[0];
-										}
-
-										$custom_label[0]                   = trim( (string) $custom_label[0] );
-										$custom_label[1]                   = trim( (string) $custom_label[1] );
-										$custom_values[ $custom_label[0] ] = $custom_label[1];
+									if ( ! isset( $custom_label[1] ) ) {
+										$custom_label[1] = $custom_label[0];
 									}
-								}
-							} else {
-								$custom_values = $custom;
-							}
 
-							$values = [];
-
-							foreach ( $value as $k => $v ) {
-								$v = pods_unsanitize( $v );
-
-								if ( isset( $custom_values[ $v ] ) ) {
-									$values[ $k ] = $v;
+									$custom_label[0]                   = trim( (string) $custom_label[0] );
+									$custom_label[1]                   = trim( (string) $custom_label[1] );
+									$custom_values[ $custom_label[0] ] = $custom_label[1];
 								}
 							}
-
-							$value = $values;
+						} else {
+							$custom_values = $custom;
 						}
+
+						$values = [];
+
+						foreach ( $value as $k => $v ) {
+							$v = pods_unsanitize( $v );
+
+							if ( isset( $custom_values[ $v ] ) ) {
+								$values[ $k ] = $v;
+							}
+						}
+
+						$value = $values;
 					}
 
 					if ( 0 < $pick_limit && ! empty( $value ) ) {
@@ -6701,11 +6721,41 @@ class PodsAPI {
 			$check_name_limited = $pod['name'];
 
 			if ( 'post_type' === $pod['type'] ) {
-				// Max length for post types are 20 characters, so let's limit it to that minus the strlen of $try.
-				$check_name_limited = substr( $check_name_limited, 0, 20 - strlen( (string) $try ) );
+				/*
+				 * Max length for post types are 20 characters, so let's limit it to that minus the strlen of $try.
+				 */
+				$max_length         = 20 - strlen( (string) $try );
+				$original_base      = $check_name_limited;
+				$check_name_limited = substr( $check_name_limited, 0, $max_length );
+
+				if ( $original_base !== $check_name_limited ) {
+					pods_debug_log(
+						sprintf(
+							// translators: %1$s is the original post type name, %2$s is the truncated name.
+							'Post Type name "%1$s" was truncated to "%2$s" to fit the WordPress limit when resolving a duplicate name.',
+							$original_base,
+							$check_name_limited . $try
+						)
+					);
+				}
 			} elseif ( 'taxonomy' === $pod['type'] ) {
-				// Max length for taxonomies are 32 characters, so let's limit it to that minus the strlen of $try.
-				$check_name_limited = substr( $check_name_limited, 0, 32 - strlen( (string) $try ) );
+				/*
+				 * Max length for taxonomies are 32 characters, so let's limit it to that minus the strlen of $try.
+				 */
+				$max_length         = 32 - strlen( (string) $try );
+				$original_base      = $check_name_limited;
+				$check_name_limited = substr( $check_name_limited, 0, $max_length );
+
+				if ( $original_base !== $check_name_limited ) {
+					pods_debug_log(
+						sprintf(
+							// translators: %1$s is the original taxonomy name, %2$s is the truncated name.
+							'Taxonomy name "%1$s" was truncated to "%2$s" to fit the WordPress limit when resolving a duplicate name.',
+							$original_base,
+							$check_name_limited . $try
+						)
+					);
+				}
 			}
 
 			$check_name = $check_name_limited . $try;
@@ -9932,13 +9982,12 @@ class PodsAPI {
 		}
 
 		$submitted_fields = ! empty( $params->submitted_fields ) ? (array) $params->submitted_fields : [];
-		$privileged_user_fields = pods_access_user_privileged_field_names();
 
 		// Privileged user fields always need edit_users on form/REST saves.
 		if (
 			$is_process_form
 			&& in_array( 'user', [ $pod_name, $pod_type ], true )
-			&& in_array( $field, $privileged_user_fields, true )
+			&& pods_access_is_user_privileged_field( (string) $field )
 			&& ! current_user_can( 'edit_users' )
 		) {
 			// translators: %s is the field label.
@@ -12176,6 +12225,36 @@ class PodsAPI {
 
 			// On edit, skip fields that were not submitted so omitted keys do not clear existing values.
 			if ( $is_edit && ! array_key_exists( $field_key, $form_params_for_keys ) ) {
+				$field_obj = ! empty( $obj->pod_data ) ? $obj->pod_data->get_field( $field ) : null;
+
+				// Some inputs send no value when cleared; save those as empty instead of keeping the old value.
+				if (
+					$field_obj
+					&& ! filter_var( $field_obj->get_arg( 'read_only', false ), FILTER_VALIDATE_BOOLEAN )
+					&& ! filter_var( $field_obj->get_arg( 'read_only_restricted', false ), FILTER_VALIDATE_BOOLEAN )
+					&& ! $field_obj->is_conditional_logic_enabled()
+				) {
+					$field_type = $field_obj->get_type();
+
+					// Browsers skip unchecked Yes/No checkboxes, so treat a missing key as No.
+					if ( 'boolean' === $field_type && 'checkbox' === $field_obj->get_arg( 'boolean_format_type', 'checkbox' ) ) {
+						$data[ $field ] = '0';
+					} elseif ( in_array( $field_type, [ 'file', 'avatar' ], true ) ) {
+						// Cleared file lists also send no value.
+						$data[ $field ] = '';
+					} elseif ( 'pick' === $field_type ) {
+						$pick_format_type = $field_obj->get_arg( 'pick_format_type', 'single' );
+						$pick_format      = ( 'multi' === $pick_format_type )
+							? $field_obj->get_arg( 'pick_format_multi', 'list' )
+							: $field_obj->get_arg( 'pick_format_single', 'dropdown' );
+
+						// Cleared relationship checkbox/list/autocomplete fields also send no value.
+						if ( in_array( $pick_format, [ 'checkbox', 'multiselect', 'list', 'autocomplete' ], true ) ) {
+							$data[ $field ] = '';
+						}
+					}
+				}
+
 				continue;
 			}
 
@@ -12217,6 +12296,9 @@ class PodsAPI {
 			if ( $restrict_content ) {
 				// Strip shortcodes.
 				$data['post_content'] = strip_shortcodes( $data['post_content'] );
+
+				// Encode remaining shortcode-like tags so nested brackets cannot rebuild.
+				$data['post_content'] = pods_escape_shortcodes_in_html( $data['post_content'] );
 
 				// Allow minimal blocks.
 				$data['post_content'] = excerpt_remove_blocks( $data['post_content'] );

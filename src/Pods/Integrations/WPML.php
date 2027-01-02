@@ -132,7 +132,7 @@ class WPML extends Integration {
 				}
 				break;
 
-			case 'comment';
+			case 'comment':
 				// @todo Get comment post parent??
 				//$current_language = '';
 				break;

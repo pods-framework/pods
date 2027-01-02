@@ -27,6 +27,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 			$filter = sanitize_text_field( pods_v( $pod->filter_var . '_' . $name, 'get', '' ) );
 
+			// Neutralize shortcode brackets before reflecting filter values into HTML.
+			$filter = pods_escape_shortcode_brackets( $filter );
+
 			// @todo Support other field types.
 			$field['type'] = 'pick';
 

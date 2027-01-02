@@ -1,0 +1,10 @@
+{
+  "baseURL": "https://test.pods.local",
+  "adminUser": "admin",
+  "adminPassword": "admin",
+  "wordpressRoot": "/path/to/your/wordpress/dir",
+  "activeTheme": "twentytwentyfive",
+  "ignoreHTTPSErrors": true,
+  "headed": false,
+  "slowMo": 0
+}

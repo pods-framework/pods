@@ -20,7 +20,165 @@ class PermissionsTest extends WPTestCase {
 
 		wp_set_current_user( 0 );
 
+		unset( $_SERVER['PHP_AUTH_USER'], $_SERVER['PHP_AUTH_PW'] );
+
+		remove_filter( 'wp_is_application_passwords_available', '__return_true' );
+
+		pods_static_cache_clear();
+
 		parent::tearDown();
+	}
+
+	/**
+	 * Test get_user() resolves an Application Password user during REST requests.
+	 */
+	public function test_get_user_with_application_password_rest_request() {
+		if ( ! class_exists( 'WP_Application_Passwords' ) || ! function_exists( 'wp_is_serving_rest_request' ) ) {
+			$this->markTestSkipped( 'Application Passwords REST helpers are not available.' );
+		}
+
+		if ( ! defined( 'REST_REQUEST' ) ) {
+			define( 'REST_REQUEST', true );
+		}
+
+		add_filter( 'wp_is_application_passwords_available', '__return_true' );
+
+		$user_id = $this->factory()->user->create( [ 'role' => 'administrator' ] );
+		$created = \WP_Application_Passwords::create_new_application_password( $user_id, [ 'name' => 'Book Catalog Sync' ] );
+
+		$this->assertIsArray( $created );
+
+		$user = get_userdata( $user_id );
+
+		$_SERVER['PHP_AUTH_USER'] = $user->user_login;
+		$_SERVER['PHP_AUTH_PW']   = $created[0];
+
+		wp_set_current_user( 0 );
+		pods_static_cache_clear();
+
+		$sut = $this->sut();
+
+		$resolved = $sut->get_user();
+
+		$this->assertInstanceOf( WP_User::class, $resolved );
+		$this->assertSame( $user_id, $resolved->ID );
+
+		$this->assertTrue( $sut->user_has_permission( [ 'admin_only' => 1 ] ) );
+		$this->assertTrue( $sut->user_has_permission( [ 'logged_in_only' => 1 ] ) );
+		$this->assertTrue(
+			$sut->user_has_permission(
+				[
+					'restrict_role' => 1,
+					'roles_allowed' => 'administrator',
+				]
+			)
+		);
+	}
+
+	/**
+	 * Test get_user() keeps restricted access requirements for an editor Application Password user.
+	 */
+	public function test_get_user_with_application_password_denies_non_admin() {
+		if ( ! class_exists( 'WP_Application_Passwords' ) || ! function_exists( 'wp_is_serving_rest_request' ) ) {
+			$this->markTestSkipped( 'Application Passwords REST helpers are not available.' );
+		}
+
+		if ( ! defined( 'REST_REQUEST' ) ) {
+			define( 'REST_REQUEST', true );
+		}
+
+		add_filter( 'wp_is_application_passwords_available', '__return_true' );
+
+		$user_id = $this->factory()->user->create( [ 'role' => 'editor' ] );
+		$created = \WP_Application_Passwords::create_new_application_password( $user_id, [ 'name' => 'Book Catalog Sync' ] );
+
+		$this->assertIsArray( $created );
+
+		$user = get_userdata( $user_id );
+
+		$_SERVER['PHP_AUTH_USER'] = $user->user_login;
+		$_SERVER['PHP_AUTH_PW']   = $created[0];
+
+		wp_set_current_user( 0 );
+		pods_static_cache_clear();
+
+		$sut = $this->sut();
+
+		$resolved = $sut->get_user();
+
+		$this->assertInstanceOf( WP_User::class, $resolved );
+		$this->assertSame( $user_id, $resolved->ID );
+		$this->assertFalse( $sut->user_has_permission( [ 'admin_only' => 1 ] ) );
+		$this->assertFalse(
+			$sut->user_has_permission(
+				[
+					'restrict_role' => 1,
+					'roles_allowed' => 'administrator',
+				]
+			)
+		);
+	}
+
+	/**
+	 * Test get_user() returns false for an invalid Application Password.
+	 */
+	public function test_get_user_ignores_invalid_application_password() {
+		if ( ! class_exists( 'WP_Application_Passwords' ) || ! function_exists( 'wp_is_serving_rest_request' ) ) {
+			$this->markTestSkipped( 'Application Passwords REST helpers are not available.' );
+		}
+
+		if ( ! defined( 'REST_REQUEST' ) ) {
+			define( 'REST_REQUEST', true );
+		}
+
+		add_filter( 'wp_is_application_passwords_available', '__return_true' );
+
+		$user_id = $this->factory()->user->create( [ 'role' => 'administrator' ] );
+		$user    = get_userdata( $user_id );
+
+		$_SERVER['PHP_AUTH_USER'] = $user->user_login;
+		$_SERVER['PHP_AUTH_PW']   = 'invalid-book-catalog-password';
+
+		wp_set_current_user( 0 );
+		pods_static_cache_clear();
+
+		$sut = $this->sut();
+
+		$this->assertFalse( $sut->get_user() );
+		$this->assertFalse( $sut->user_has_permission( [ 'admin_only' => 1 ] ) );
+		$this->assertFalse( $sut->user_has_permission( [ 'logged_in_only' => 1 ] ) );
+	}
+
+	/**
+	 * Test logged_in_only matches the resolved Application Password user for explicit user checks.
+	 */
+	public function test_logged_in_only_does_not_accept_unrelated_explicit_user() {
+		if ( ! class_exists( 'WP_Application_Passwords' ) || ! function_exists( 'wp_is_serving_rest_request' ) ) {
+			$this->markTestSkipped( 'Application Passwords REST helpers are not available.' );
+		}
+
+		if ( ! defined( 'REST_REQUEST' ) ) {
+			define( 'REST_REQUEST', true );
+		}
+
+		add_filter( 'wp_is_application_passwords_available', '__return_true' );
+
+		$admin_id = $this->factory()->user->create( [ 'role' => 'administrator' ] );
+		$created  = \WP_Application_Passwords::create_new_application_password( $admin_id, [ 'name' => 'Book Catalog Sync' ] );
+		$admin    = get_userdata( $admin_id );
+
+		$other_id = $this->factory()->user->create( [ 'role' => 'subscriber' ] );
+
+		$_SERVER['PHP_AUTH_USER'] = $admin->user_login;
+		$_SERVER['PHP_AUTH_PW']   = $created[0];
+
+		wp_set_current_user( 0 );
+		pods_static_cache_clear();
+
+		$sut = $this->sut();
+
+		$this->assertFalse( $sut->user_has_permission( [ 'logged_in_only' => 1 ], $other_id ) );
+		$this->assertTrue( $sut->user_has_permission( [ 'logged_in_only' => 1 ], $admin_id ) );
 	}
 
 	/**

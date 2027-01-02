@@ -263,7 +263,9 @@ class PodsField_DateTime extends PodsField {
 
 		$is_empty = false;
 
-		$value = pods_trim( (string) $value );
+		if ( is_string( $value ) ) {
+			$value = pods_trim( $value );
+		}
 
 		if ( empty( $value ) ) {
 			$is_empty = true;
@@ -749,7 +751,7 @@ class PodsField_DateTime extends PodsField {
 	 *
 	 * @param string  $format           Format string.
 	 * @param string  $date             Defaults to time() if empty.
-	 * @param bool $return_timestamp Whether to return the strtotime() or createFromFormat result or not.
+	 * @param boolean $return_timestamp Whether to return the strtotime() or createFromFormat result or not.
 	 *
 	 * @return DateTime|null|int|false
 	 */
@@ -837,9 +839,9 @@ class PodsField_DateTime extends PodsField {
 	 * @param string       $value            Field value.
 	 * @param string       $new_format       New format string.
 	 * @param string|array $original_format  Original format string(s) (if known).
-	 * @param bool      $return_timestamp Whether to return the strtotime() or createFromFormat result or not.
+	 * @param boolean      $return_timestamp Whether to return the strtotime() or createFromFormat result or not.
 	 *
-	 * @return string|int|bool|DateTime
+	 * @return string|int|boolean|DateTime
 	 */
 	public function convert_date( $value, $new_format, $original_format = '', $return_timestamp = false ) {
 

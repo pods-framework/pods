@@ -177,6 +177,16 @@ class PodsField_DateTimeTest extends Pods_UnitTestCase {
 	}
 
 	/**
+	 * @covers ::is_empty
+	 */
+	public function test_is_empty_null_does_not_deprecate() {
+		$this->assertTrue( $this->field->is_empty( null ) );
+		$this->assertTrue( $this->field->is_empty( '' ) );
+		$this->assertTrue( $this->field->is_empty( '   ' ) );
+		$this->assertFalse( $this->field->is_empty( '2020-01-01 00:00:00' ) );
+	}
+
+	/**
 	 * @covers PodsField_DateTime::pre_save
 	 */
 	public function test_pre_save_allow_empty_on_stores_empty_value() {

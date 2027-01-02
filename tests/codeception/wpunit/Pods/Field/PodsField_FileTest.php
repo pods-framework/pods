@@ -378,4 +378,111 @@ class PodsField_FileTest extends Pods_UnitTestCase {
 
 		$this->field->admin_ajax_upload();
 	}
+
+	/**
+	 * Same post_data shape as admin_ajax_upload(): empty post_content is persisted.
+	 *
+	 * @covers ::admin_ajax_upload
+	 */
+	public function test_upload_post_data_clears_attachment_post_content() {
+		require_once ABSPATH . 'wp-admin/includes/file.php';
+		require_once ABSPATH . 'wp-admin/includes/media.php';
+		require_once ABSPATH . 'wp-admin/includes/image.php';
+
+		$tmp = wp_tempnam( 'pods-upload-test.jpg' );
+
+		// Minimal valid JPEG so the upload path can complete.
+		file_put_contents(
+			$tmp,
+			base64_decode(
+				'/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAn/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAAX/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIQAxAAAAGcP//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAQUCf//EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQMBAT8Bf//EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQIBAT8Bf//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEABj8Cf//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAT8hf//Z'
+			)
+		);
+
+		$captured = null;
+
+		add_filter(
+			'wp_insert_attachment_data',
+			static function ( $data ) use ( &$captured ) {
+				$captured = $data;
+
+				return $data;
+			}
+		);
+
+		// Sideload: media_handle_upload() needs a real HTTP upload in CLI.
+		$attachment_id = media_handle_sideload(
+			[
+				'name'     => 'pods-upload-test.jpg',
+				'tmp_name' => $tmp,
+			],
+			0,
+			null,
+			[ 'post_content' => '' ]
+		);
+
+		@unlink( $tmp );
+
+		$this->assertFalse( is_wp_error( $attachment_id ), is_wp_error( $attachment_id ) ? $attachment_id->get_error_message() : '' );
+		$this->assertIsInt( $attachment_id );
+		$this->assertIsArray( $captured );
+		$this->assertSame( '', $captured['post_content'] );
+		$this->assertSame( '', get_post( $attachment_id )->post_content );
+	}
+
+	/**
+	 * pods_attachment_import() must clear attachment post_content like uploads.
+	 *
+	 * @covers ::pods_attachment_import
+	 */
+	public function test_pods_attachment_import_clears_attachment_post_content() {
+		$jpeg = base64_decode(
+			'/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAn/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAAX/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIQAxAAAAGcP//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAQUCf//EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQMBAT8Bf//EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQIBAT8Bf//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEABj8Cf//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAT8hf//Z'
+		);
+
+		// download_url() streams to a temp file; write the body there for the mock.
+		add_filter(
+			'pre_http_request',
+			static function ( $preempt, $args ) use ( $jpeg ) {
+				if ( ! empty( $args['filename'] ) ) {
+					file_put_contents( $args['filename'], $jpeg );
+				}
+
+				return [
+					'headers'  => [],
+					'body'     => $jpeg,
+					'response' => [
+						'code'    => 200,
+						'message' => 'OK',
+					],
+					'cookies'  => [],
+					'filename' => isset( $args['filename'] ) ? $args['filename'] : null,
+				];
+			},
+			10,
+			2
+		);
+
+		$captured = null;
+
+		add_filter(
+			'wp_insert_attachment_data',
+			static function ( $data ) use ( &$captured ) {
+				$captured = $data;
+
+				return $data;
+			}
+		);
+
+		$attachment_id = pods_attachment_import( 'https://example.com/pods-import-test.jpg' );
+
+		remove_all_filters( 'pre_http_request' );
+		remove_all_filters( 'wp_insert_attachment_data' );
+
+		$this->assertIsInt( $attachment_id );
+		$this->assertGreaterThan( 0, $attachment_id );
+		$this->assertIsArray( $captured );
+		$this->assertSame( '', $captured['post_content'] );
+		$this->assertSame( '', get_post( $attachment_id )->post_content );
+	}
 }

@@ -894,7 +894,13 @@ function pods_is_type_public( array $args, string $context = 'shortcode' ): bool
 				if ( ! $post_type_object ) {
 					$is_public = false;
 				} else {
-					$is_public = $post_type_object->public && $post_type_object->publicly_queryable;
+					// Align with WordPress viewability: built-in public types like `page` are public even when publicly_queryable is false.
+					$is_public = ! empty( $post_type_object->public ) && is_post_type_viewable( $post_type_object );
+
+					// Keep media non-public for dynamic embeds even when WP marks attachment as public.
+					if ( $is_public && 'attachment' === $post_type_object->name ) {
+						$is_public = false;
+					}
 				}
 			}
 		} elseif ( $is_taxonomy ) {
@@ -1081,6 +1087,39 @@ function pods_access_bypass_private_post( array $args ): bool {
 		$bypass_private_post,
 		$info
 	);
+}
+
+/**
+ * Determine whether the current user can view a post ID.
+ *
+ * @since 3.3.9.6
+ *
+ * @param int $post_id The post ID to check.
+ *
+ * @return bool Whether the current user can view the post.
+ */
+function pods_access_can_view_post_id( int $post_id ): bool {
+	$post_id = absint( $post_id );
+
+	if ( ! $post_id ) {
+		return false;
+	}
+
+	$post = get_post( $post_id );
+
+	if ( ! $post instanceof WP_Post ) {
+		return false;
+	}
+
+	$info = [
+		'object_type' => 'post_type',
+		'object_name' => $post->post_type,
+		'item_id'     => $post_id,
+	];
+
+	// Only allow a post ID the current user can view.
+	return ! pods_access_bypass_post_with_password( $info )
+		&& ! pods_access_bypass_private_post( $info );
 }
 
 /**
@@ -1518,10 +1557,8 @@ function pods_can_use_dynamic_feature_sql_clauses( ?string $clause_type = null )
 		if ( is_string( $cached_allow_sql_clauses ) ) {
 			$allow_sql_clauses = $cached_allow_sql_clauses;
 		} else {
-			$first_pods_version = get_option( 'pods_framework_version_first' );
-			$first_pods_version = '' === $first_pods_version ? PODS_VERSION : $first_pods_version;
-
-			$allow_sql_clauses = pods_get_setting( 'dynamic_features_allow_sql_clauses', version_compare( $first_pods_version, '3.1.0-a-1', '<' ) ? 'simple' : '0' );
+			// Default off for every site; admins must explicitly enable SQL clauses.
+			$allow_sql_clauses = pods_get_setting( 'dynamic_features_allow_sql_clauses', '0' );
 
 			pods_transient_set( 'pods_dynamic_features_allow_sql_clauses', (string) $allow_sql_clauses );
 		}
@@ -2321,7 +2358,7 @@ function pods_access_settings_config(): array {
 		'label'                       => $did_init ? __( 'Allow SQL clauses to be used in Dynamic Features', 'pods' ) : '',
 		'description'                 => $did_init ? __( 'SQL clauses in general should only be enabled for sites with trusted users. Since WordPress allows anyone to enter any shortcode or block in the editor, any person with the Contributor role or higher could have access to use this.', 'pods' ) : '',
 		'type'                        => 'pick',
-		'default'                     => version_compare( $first_pods_version, '3.1.0-a-1', '<' ) ? 'simple' : '0',
+		'default'                     => '0',
 		'pick_format_type'            => 'single',
 		'pick_format_single'          => 'radio',
 		'data'                        => [
@@ -2632,7 +2669,13 @@ function pods_access_sql_fragment_is_allowed( string $sql, string $context, arra
 	 * @param array       $info    Pod information.
 	 * @param object|null $params  The parameters passed to Pods::find() or PodsData::select().
 	 */
-	return (bool) apply_filters( 'pods_access_sql_fragment_is_allowed', true, $sql, $context, $info, $params );
+	$allowed = (bool) apply_filters( 'pods_access_sql_fragment_is_allowed', true, $sql, $context, $info, $params );
+
+	if ( ! $allowed ) {
+		pods_debug_log( 'SQL fragment disallowed by filter: ' . wp_json_encode( compact( 'sql', 'context', 'args' ) ), 'pods_access_sql_fragment_is_allowed' );
+	}
+
+	return $allowed;
 }
 
 add_filter( 'pods_access_sql_fragment_is_allowed', 'pods_access_sql_fragment_disallow_mismatch_parenthesis', 10, 2 );
@@ -2641,9 +2684,11 @@ add_filter( 'pods_access_sql_fragment_is_allowed', 'pods_access_sql_fragment_dis
 add_filter( 'pods_access_sql_fragment_is_allowed', 'pods_access_sql_fragment_disallow_unsafe_keywords', 10, 2 );
 add_filter( 'pods_access_sql_fragment_is_allowed', 'pods_access_sql_fragment_disallow_unsafe_hexadecimal', 10, 2 );
 add_filter( 'pods_access_sql_fragment_is_allowed', 'pods_access_sql_fragment_disallow_unsafe_tables', 10, 2 );
+add_filter( 'pods_access_sql_fragment_is_allowed', 'pods_access_sql_fragment_disallow_sensitive_columns', 10, 2 );
 add_filter( 'pods_access_sql_fragment_is_allowed', 'pods_access_sql_fragment_disallow_double_hyphens', 10, 2 );
-add_filter( 'pods_access_sql_fragment_is_allowed', 'pods_access_sql_fragment_disallow_subqueries', 10, 2 );
+add_filter( 'pods_access_sql_fragment_is_allowed', 'pods_access_sql_fragment_disallow_subqueries', 10, 5 );
 add_filter( 'pods_access_sql_fragment_is_allowed', 'pods_access_sql_fragment_disallow_post_status', 10, 5 );
+add_filter( 'pods_access_sql_fragment_is_allowed', 'pods_access_sql_fragment_disallow_non_select', 10, 5 );
 
 /**
  * Disallow parenthesis in SQL fragments that are not balanced at every position.
@@ -2782,6 +2827,14 @@ function pods_access_sql_fragment_disallow_unsafe_functions( bool $allowed, stri
 		'MID',
 		'LEFT',
 		'RIGHT',
+
+		// Blind extraction / memory-exhaustion helpers.
+		'CHAR',
+		'REPEAT',
+		'LPAD',
+		'RPAD',
+		'REVERSE',
+		'ORD',
 	];
 
 	/**
@@ -2867,6 +2920,90 @@ function pods_access_sql_fragment_disallow_unsafe_tables( bool $allowed, string 
 		if ( 1 === (int) preg_match( '/' . preg_quote( $unsafe_table, '/' ) . '/i', $normalized_sql ) ) {
 			return false;
 		}
+	}
+
+	return $allowed;
+}
+
+/**
+ * Get the list of sensitive SQL column names to disallow in fragments.
+ *
+ * @since 3.3.9.6
+ *
+ * @return string[] The list of sensitive column names.
+ */
+function pods_access_sql_sensitive_column_names(): array {
+	/**
+	 * Allow filtering the list of sensitive SQL column names to disallow.
+	 *
+	 * @since 3.3.9.6
+	 *
+	 * @param string[] $columns The list of sensitive column names.
+	 */
+	return array_values(
+		array_unique(
+			array_filter(
+				(array) apply_filters(
+					'pods_access_sql_sensitive_column_names',
+					array_merge(
+						[
+							'user_pass',
+							'user_activation_key',
+							'post_password',
+							'session_tokens',
+						],
+						pods_access_user_sensitive_fields()
+					)
+				)
+			)
+		)
+	);
+}
+
+/**
+ * Determine whether a SQL fragment references a sensitive column name.
+ *
+ * @since 3.3.9.6
+ *
+ * @param string $sql The SQL fragment to check.
+ *
+ * @return bool Whether the fragment references a sensitive column.
+ */
+function pods_access_sql_fragment_has_sensitive_column( string $sql ): bool {
+	/*
+	 * Ignore magic-tag interiors so values like {@user.user_email} are not treated as
+	 * selecting/joining the user_email column before tags are evaluated for SQL.
+	 */
+	$sql = preg_replace( '/\{@[^}]*\}/', '', $sql );
+
+	$normalized_sql = str_replace( [ '`', '"' ], '', $sql );
+
+	foreach ( pods_access_sql_sensitive_column_names() as $column ) {
+		if ( 1 === (int) preg_match( '/(?:^|[^a-zA-Z0-9_])' . preg_quote( (string) $column, '/' ) . '(?:[^a-zA-Z0-9_]|$)/i', $normalized_sql ) ) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/**
+ * Disallow sensitive columns from being used in SQL fragments.
+ *
+ * @since 3.3.9.6
+ *
+ * @param bool   $allowed Whether the SQL fragment is allowed to be used.
+ * @param string $sql     The SQL fragment to check.
+ *
+ * @return bool Whether the SQL fragment is allowed to be used.
+ */
+function pods_access_sql_fragment_disallow_sensitive_columns( bool $allowed, string $sql ): bool {
+	if ( ! $allowed ) {
+		return $allowed;
+	}
+
+	if ( pods_access_sql_fragment_has_sensitive_column( $sql ) ) {
+		return false;
 	}
 
 	return $allowed;
@@ -3017,12 +3154,24 @@ function pods_access_sql_fragment_disallow_unsafe_hexadecimal( bool $allowed, st
  *
  * @since 3.1.0
  *
- * @param bool   $allowed Whether the SQL fragment is allowed to be used.
- * @param string $sql     The SQL fragment to check.
+ * @param bool        $allowed Whether the SQL fragment is allowed to be used.
+ * @param string      $sql     The SQL fragment to check.
+ * @param string      $context The SQL fragment context.
+ * @param array       $info    Pod information.
+ * @param object|null $params  The parameters passed to Pods::find() or PodsData::select().
  *
  * @return bool Whether the SQL fragment is allowed to be used.
  */
-function pods_access_sql_fragment_disallow_subqueries( bool $allowed, string $sql ): bool {
+function pods_access_sql_fragment_disallow_subqueries( bool $allowed, string $sql, string $context, array $info, ?object $params = null ): bool {
+	if ( ! $allowed ) {
+		return $allowed;
+	}
+
+	// Allow basic SQL context, other restrictions happen for that.
+	if ( 'FULL SQL' === $context ) {
+		return true;
+	}
+
 	return (
 		$allowed
 		&& 0 === (int) preg_match( '/(?:^|[^\w])SELECT\W/i', $sql )
@@ -3048,23 +3197,27 @@ function pods_access_sql_fragment_disallow_post_status( bool $allowed, string $s
 		return $allowed;
 	}
 
-	if ( 'WHERE' !== $context && 'HAVING' !== $context && 'FIELD' !== $context ) {
+	// Allow SQL fragments that are not in the WHERE/HAVING/FIELD context to be used.
+	if ( 'WHERE' !== $context && 'HAVING' !== $context && 'FIELD' !== $context && 'FULL SQL' !== $context ) {
 		return true;
 	}
 
-	// Check if post_status is allowed.
+	// Allow SQL fragments that do not reference post_status to be used.
 	if ( false === stripos( $sql, 'post_status' ) ) {
 		return true;
 	}
 
+	// Allow SQL fragments that are not being used in dynamic features to be used.
 	if ( empty( $params ) || empty( $params->from ) || ! in_array( $params->from, [ 'dynamic-embed', 'pick/get_object_data' ], true ) ) {
 		return true;
 	}
 
+	// Allow SQL fragments that are being used in dynamic features by users with admin access to be used.
 	if ( pods_is_admin() ) {
 		return true;
 	}
 
+	// Allow SQL fragments that are being used in dynamic features by users who can edit posts for the post type to be used.
 	if (
 		! empty( $info['object_type'] )
 		&& 'post_type' === $info['object_type']
@@ -3105,10 +3258,88 @@ function pods_access_sql_fragment_disallow_post_status( bool $allowed, string $s
 		);
 	}
 
-	return (
+	// Allow SQL fragments that no longer reference post_status after removing publish-only comparisons.
+	if (
 		null === $safe_sql
 		|| false === stripos( $safe_sql, 'post_status' )
-	);
+	) {
+		return true;
+	}
+
+	// Allow remaining fragments that only reference statuses the current user can access.
+	if (
+		! empty( $info['object_type'] )
+		&& 'post_type' === $info['object_type']
+		&& ! empty( $info['object_name'] )
+	) {
+		$statuses = [];
+
+		if ( preg_match_all( '/(?:[`"]?post_status[`"]?)\s*=\s*[\'"]([a-z0-9_-]+)[\'"]/i', $sql, $eq_matches ) ) {
+			$statuses = array_merge( $statuses, $eq_matches[1] );
+		}
+
+		if ( preg_match_all( '/(?:[`"]?post_status[`"]?)\s+IN\s*\(([^)]*)\)/i', $sql, $in_matches ) ) {
+			foreach ( $in_matches[1] as $in_list ) {
+				if ( preg_match_all( '/[\'"]([a-z0-9_-]+)[\'"]/i', $in_list, $in_status_matches ) ) {
+					$statuses = array_merge( $statuses, $in_status_matches[1] );
+				}
+			}
+		}
+
+		$statuses = array_values( array_unique( array_map( 'strval', $statuses ) ) );
+
+		if ( ! empty( $statuses ) ) {
+			foreach ( $statuses as $status ) {
+				$allowed_for_status = pods_access_restrict_pick_post_statuses(
+					(string) $info['object_name'],
+					[ $status ]
+				);
+
+				if ( ! in_array( $status, $allowed_for_status, true ) ) {
+					return false;
+				}
+			}
+
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/**
+ * Disallow SQL fragments that are not SELECT statements from being used in FULL SQL context.
+ *
+ * @since 3.3.9.6
+ *
+ * @param bool        $allowed Whether the SQL fragment is allowed to be used.
+ * @param string      $sql     The SQL fragment to check.
+ * @param string      $context The SQL fragment context.
+ * @param array       $info    Pod information.
+ * @param object|null $params  The parameters passed to Pods::find() or PodsData::select().
+ *
+ * @return bool Whether the SQL fragment is allowed to be used.
+ */
+function pods_access_sql_fragment_disallow_non_select( bool $allowed, string $sql, string $context, array $info, ?object $params = null ): bool {
+	if ( ! $allowed ) {
+		return $allowed;
+	}
+
+	// Allow SQL fragments that are not in the FULL SQL context to be used, we can only check FULL SQL for operation info.
+	if ( 'FULL SQL' !== $context ) {
+		return true;
+	}
+
+	// Normalize the SQL fragment by removing control characters, BOM, and zero-width spaces.
+	$normalized = preg_replace( '/[\x00-\x1F\x7F\x{FEFF}\x{200B}-\x{200D}]+/u', ' ', $sql );
+
+	// If preg_replace failed, we must consider this disallowed.
+	if ( null === $normalized ) {
+		return false;
+	}
+
+	// Allow only full queries whose first keyword is SELECT.
+	return 1 === (int) preg_match( '/^\s*SELECT\b/i', $normalized );
 }
 
 /**
@@ -3596,4 +3827,22 @@ function pods_access_user_privileged_field_names(): array {
 		'allcaps',
 		'capabilities',
 	];
+}
+
+/**
+ * Whether a user-pod field name should require edit_users to modify.
+ *
+ * @since 3.3.9.6
+ *
+ * @param string $field_name Field name.
+ *
+ * @return bool Whether the field is privileged.
+ */
+function pods_access_is_user_privileged_field( string $field_name ): bool {
+	if ( in_array( $field_name, pods_access_user_privileged_field_names(), true ) ) {
+		return true;
+	}
+
+	// Capabilities and user_level usermeta keys, including site prefixes.
+	return (bool) preg_match( '/(^|_)(capabilities|user_level)$/', $field_name );
 }

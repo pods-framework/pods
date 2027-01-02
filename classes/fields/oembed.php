@@ -274,7 +274,11 @@ class PodsField_OEmbed extends PodsField {
 			return $value;
 		}
 
-		$value = trim( $value );
+		if ( null === $value || '' === $value ) {
+			return $value;
+		}
+
+		$value = trim( (string) $value );
 
 		if ( empty( $value ) ) {
 			return $value;

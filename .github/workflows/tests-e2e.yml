@@ -1,0 +1,124 @@
+name: 'JS E2E'
+on:
+  pull_request:
+    paths:
+      - 'tests/e2e/**'
+      - 'playwright.config.ts'
+      - 'playwright.config.local.example.json'
+      - '.wp-env.json'
+      - '.github/workflows/tests-e2e.yml'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'classes/**'
+      - 'components/**'
+      - 'includes/**'
+      - 'src/**'
+      - 'ui/**'
+jobs:
+  test:
+    name: 'test (PHP ${{ matrix.php }}, WP ${{ matrix.wp }})'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      # Use compatible pairs that still cover min WP, latest WP, older PHP, and newer PHP.
+      matrix:
+        include:
+          - php: '7.2'
+            wp: '6.3'
+          - php: '8.2'
+            wp: '6.3'
+          - php: '8.0'
+            wp: 'latest'
+          - php: '8.4'
+            wp: 'latest'
+    steps:
+      - name: Checkout the code
+        uses: actions/checkout@v7
+
+      # Pods runtime uses committed vendor/vendor-prefixed; skip composer install (no lockfile + Strauss/token issues).
+
+      - name: Setup Node.js using nvmrc file
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Get npm cache directory
+        id: npm-cache-dir
+        shell: bash
+        run: echo "dir=$(npm config get cache)" >> ${GITHUB_OUTPUT}
+
+      - uses: actions/cache@v6
+        id: npm-cache
+        with:
+          path: ${{ steps.npm-cache-dir.outputs.dir }}
+          key: ${{ runner.os }}-node-${{ hashFiles('**/package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-node-
+
+      - name: Install npm dependencies
+        run: npm ci --force --legacy-peer-deps
+
+      - name: Write wp-env override for matrix PHP / WordPress
+        shell: bash
+        run: |
+          if [ "${{ matrix.wp }}" = "latest" ]; then
+            CORE_JSON='null'
+          else
+            CORE_JSON='"WordPress/WordPress#6.3.15"'
+          fi
+
+          printf '{\n  "core": %s,\n  "phpVersion": "%s",\n  "testsEnvironment": false\n}\n' "${CORE_JSON}" "${{ matrix.php }}" > .wp-env.override.json
+
+          echo "Using .wp-env.override.json:"
+          cat .wp-env.override.json
+
+      - name: Start WordPress with wp-env
+        run: npx wp-env start
+
+      - name: Verify WordPress is reachable
+        shell: bash
+        run: |
+          curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-all-errors \
+            http://localhost:8888/ > /dev/null
+          npx wp-env run cli -- wp core is-installed
+          npx wp-env run cli -- wp user get admin --field=user_login
+
+      - name: Activate a known theme for the View block fixture
+        shell: bash
+        run: |
+          for theme in twentytwentyfive twentytwentyfour twentytwentythree twentytwentytwo; do
+            if npx wp-env run cli -- wp theme is-installed "$theme"; then
+              npx wp-env run cli -- wp theme activate "$theme"
+              echo "Activated theme: $theme"
+              echo "E2E_ACTIVE_THEME=$theme" >> "$GITHUB_ENV"
+              exit 0
+            fi
+          done
+          echo "No preferred default theme is installed"
+          npx wp-env run cli -- wp theme list
+          exit 1
+
+      - name: Generate Playwright local config
+        run: npm run test:e2e:config
+        env:
+          E2E_ACTIVE_THEME: ${{ env.E2E_ACTIVE_THEME }}
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Playwright e2e suite
+        run: npm run test:e2e
+        env:
+          CI: '1'
+
+      - name: Upload Playwright artifacts
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-php-${{ matrix.php }}-wp-${{ matrix.wp }}
+          path: |
+            tests/e2e/playwright-report/
+            tests/e2e/test-results/
+          retention-days: 7
+          if-no-files-found: ignore

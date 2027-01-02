@@ -167,7 +167,9 @@ class PodsField_Time extends PodsField_DateTime {
 	 */
 	public function is_empty( $value = null ) {
 
-		$value = trim( $value );
+		if ( is_string( $value ) ) {
+			$value = trim( $value );
+		}
 
 		return empty( $value );
 	}

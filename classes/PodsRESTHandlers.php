@@ -328,7 +328,6 @@ class PodsRESTHandlers {
 			);
 
 			$is_user_pod = ( 'user' === $pod_name || ( $pod->pod_data && 'user' === pods_v( 'type', $pod->pod_data ) ) );
-			$privileged_user_fields = pods_access_user_privileged_field_names();
 
 			foreach ( $fields as $field_name => $field ) {
 				if ( empty( $wp_rest_additional_fields[ $type ][ $field_name ]['pods_update'] ) ) {
@@ -341,7 +340,7 @@ class PodsRESTHandlers {
 					continue;
 				} elseif (
 					$is_user_pod
-					&& in_array( $field_name, $privileged_user_fields, true )
+					&& pods_access_is_user_privileged_field( (string) $field_name )
 					&& ! current_user_can( 'edit_users' )
 				) {
 					continue;

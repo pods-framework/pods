@@ -376,7 +376,7 @@ class PodsRESTFields {
 			'write' === $mode
 			&& 'user' === $pod->get_type()
 			&& $is_valid_field
-			&& in_array( $field->get_name(), pods_access_user_privileged_field_names(), true )
+			&& pods_access_is_user_privileged_field( $field->get_name() )
 			&& ! current_user_can( 'edit_users' )
 		) {
 			return false;

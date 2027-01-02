@@ -469,6 +469,14 @@ class PodsField_TextTest extends Pods_UnitTestCase {
 	}
 
 	/**
+	 * @covers  PodsField_Text::trim_whitespace
+	 */
+	public function test_method_trim_whitespace_null_does_not_deprecate() {
+		$this->assertNull( $this->field->trim_whitespace( null, [ 'text_trim' => 1 ] ) );
+		$this->assertNull( $this->field->strip_and_trim( null, [] ) );
+	}
+
+	/**
 	 * @covers  PodsField_Text::display
 	 */
 	public function test_method_display_does_not_run_shortcodes_when_option_absent() {

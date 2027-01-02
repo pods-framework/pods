@@ -186,6 +186,33 @@ Pods really wouldn't be where it is without all the contributions from our [dono
 
 * Fixed: Resolved fatal error when calling the `Whatsit::count_groups()` method in some circumstances. (@markofapproval, @sc0ttkclark)
 
+= 3.3.9.6 - January 2nd, 2027 =
+
+* Security: REST API / Forms > Require edit_users for writes to user role and capabilities fields, including prefixed capabilities meta keys such as wp_capabilities. (Jakub Herman via WPScan, @sc0ttkclark)
+* Security: SQL > Harden dynamic-feature SQL clauses so relation paths cannot reach sensitive user columns, default SQL clause usage off for all sites, and expand unsafe SQL function checks. (0xzenko (RedDelta Labs) via Patchstack, @sc0ttkclark)
+* Security: Shortcodes / Blocks > Harden block attribute allowlisting and shortcode field tags so structured field values cannot override relationship query SQL. (0xzenko (RedDelta Labs) via Patchstack, @sc0ttkclark)
+* Security: Blocks / Shortcodes > Restrict podsContext overrides to editors, keep context values scalar, and reject non-scalar item ids before find(). (Jakub Herman via WPScan, @sc0ttkclark)
+* Security: Blocks > Only use a provided post ID when the current user can view it before shortcode render. (@sc0ttkclark)
+* Security: Field Display > Match link field output handling to how website field handles it, remove support for shortcode/html in the link text. (Exp1o1t9r via Wordfence, @sc0ttkclark)
+* Security: Relationships > Further harden predefined-list / simple relationship saves so only allowed values persist, and escape pick display output. (Yoonshi via Wordfence, @sc0ttkclark)
+* Security: Relationships > Further allow specific post statuses through post_status SQL fragment checks so they are capability aware and support custom post statuses. Previously locked down too much. #7680 (@sc0ttkclark, @pdclark)
+* Security: Templates > Neutralize shortcode brackets in magic-tag and template field substitutions, and harden nested shortcode stripping on display. (neurotx via Patchstack, @sc0ttkclark)
+* Security: Forms > Harden post_content shortcode stripping for restricted form submissions so nested brackets cannot rebuild a live shortcode. (neurotx via Patchstack, @sc0ttkclark)
+* Security: Forms > Harden Form block shortcode neutralization so nested brackets in field output cannot remain executable. (Santh via Patchstack, @sc0ttkclark)
+* Security: Forms > Keep front-end file upload attachment content empty so file metadata cannot populate it. (neurotx via Patchstack, @sc0ttkclark)
+* Security: Blocks > Neutralize shortcode-like tags in Item List and Related Item List block output, and sanitize content_before/content_after with wp_kses_post. (neurotx via Patchstack, @sc0ttkclark)
+* Security: Shortcodes / Pagination > URL-encode carried query values in pods_query_arg() and neutralize shortcode brackets in front-end filter search/filter values. (neurotx via Patchstack, @sc0ttkclark)
+* Security: Media > Keep URL file import sideload attachment content empty so file metadata cannot populate it. (neurotx via Patchstack, @sc0ttkclark)
+* Security: Field Display > Sanitize unregistered meta values when displayed without a field definition. (AndrewN via Patchstack, @sc0ttkclark)
+* Fixed: Forms > The new Relationship access rights checks now return the expected results. #7680 (@sc0ttkclark)
+* Fixed: Shortcodes / Blocks > Restore current-user `{@user.*}` magic tags in SQL clauses (such as Item List WHERE) when `PODS_SHORTCODE_ALLOW_EVALUATE_TAGS` is enabled, without treating magic-tag text like `user_email` as a sensitive column reference. #7690 (@sc0ttkclark, @pdclark)
+* Fixed: Shortcodes > Resolve issue with unrestricted dynamic embeds still getting restricted. #7689 (@sc0ttkclark, @pdclark)
+* Fixed: Shortcodes / Templates > Custom shortcode template output renders style tags again while keeping script tags filtered. #7695 (@pdclark, @sc0ttkclark)
+* Fixed: Integration > PHP 8.5+ compatibility fixed in WPML integration code. #7697 #7698 (@BrookeDot)
+* Fixed: Compatibility > Resolve PHP 7.2 parse error from an indented nowdoc closer in pods_prepare_sql(). #7687 #7688 (@dev-subham, @sc0ttkclark)
+* Fixed: Compatibility > Avoid PHP 8.1+ trim()/string-function deprecations when field values or template output are null (PodsField::trim_whitespace and related paths). (@sc0ttkclark, props to rscarter1 on w.org)
+* Fixed: Forms > Unchecking a Yes/No checkbox (and clearing checkbox/list relationship or file fields) on an edit form saves again instead of keeping the old value. #7699 #7700 (@Atunar, @sc0ttkclark)
+
 = 3.3.9.5 - December 17th, 2026 =
 
 * Fixed: Templates > Resolve magic tag attribute parsing so quoted attribute values (including apostrophes) are not treated as field separators, and keep frontier template shortcodes in Pods template context through end/once/before/after tags. (@sc0ttkclark)

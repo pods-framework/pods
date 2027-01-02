@@ -143,8 +143,9 @@ function pods_escape_shortcode_brackets( $text ) {
  * @return string HTML with shortcode-like tags encoded.
  */
 function pods_escape_shortcodes_in_html( $html ) {
+	// Allow [ inside tags (like WP shortcode attrs) but stop at the first ].
 	return preg_replace_callback(
-		'/\[(?:\/)?[a-zA-Z][^\[\]]*\]/',
+		'/\[(?:\/)?[a-zA-Z][^\]]*\]/',
 		static function ( $matches ) {
 			return pods_escape_shortcode_brackets( $matches[0] );
 		},
@@ -244,15 +245,16 @@ function pods_message( $message, $type = null, $return = false, $is_dismissible 
 
 	$div_classes = implode( ' ', $div_classes );
 
-	if ( pods_render_is_in_block() ) {
-		$attrs = ' ' . get_block_wrapper_attributes(
-				array_filter(
-					[
-						'id'    => $div_id,
-						'class' => 'pods-ui-notice ' . esc_attr( $div_classes ),
-					]
-				)
-			);
+	// Determine whether to render block attributes.
+	if ( pods_render_is_in_block() && is_array( \WP_Block_Supports::$block_to_render ) ) {
+		$block_wrapper_attributes = array_filter(
+			[
+				'id'    => $div_id,
+				'class' => 'pods-ui-notice ' . esc_attr( $div_classes ),
+			]
+		);
+
+		$attrs = ' ' . get_block_wrapper_attributes( $block_wrapper_attributes );
 	} else {
 		$attrs = $div_attr_id . ' class="pods-ui-notice ' . esc_attr( $div_classes ) . '"';
 	}
@@ -1059,11 +1061,19 @@ function pods_api_cache() {
  * @return bool
  */
 function pods_shortcode_allow_evaluate_tags() {
-	if ( defined( 'PODS_SHORTCODE_ALLOW_EVALUATE_TAGS' ) && PODS_SHORTCODE_ALLOW_EVALUATE_TAGS ) {
-		return true;
-	}
+	$allow_evaluate_tags = (
+		defined( 'PODS_SHORTCODE_ALLOW_EVALUATE_TAGS' )
+		&& PODS_SHORTCODE_ALLOW_EVALUATE_TAGS
+	);
 
-	return false;
+	/**
+	 * Allow filtering whether Pods shortcodes can evaluate magic tags.
+	 *
+	 * @since 3.3.9.6
+	 *
+	 * @param bool $allow_evaluate_tags Whether magic tag evaluation is allowed.
+	 */
+	return (bool) apply_filters( 'pods_shortcode_allow_evaluate_tags', $allow_evaluate_tags );
 }
 
 /**
@@ -1566,7 +1576,7 @@ function pods_shortcode_run_safely( $tags, ?string $content = null, bool $check_
  * @return string The wrapped HTML.
  */
 function pods_wrap_html( $html, $attributes = [] ) {
-	if ( empty( $attributes ) || '' === trim( $html ) ) {
+	if ( empty( $attributes ) || '' === trim( (string) $html ) ) {
 		return $html;
 	}
 
@@ -1671,6 +1681,19 @@ function pods_shortcode_query_var_affix( array $attributes ): string {
 	}
 
 	return $query_var_affix;
+}
+
+/**
+ * Sanitize Pods shortcode template output while allowing safe style tags.
+ *
+ * @since 3.3.9.6
+ *
+ * @param string $content Template output.
+ *
+ * @return string Sanitized template output.
+ */
+function pods_shortcode_sanitize_template_output( $content ) {
+	return pods_kses_post( $content, 'template' );
 }
 
 /**
@@ -1845,17 +1868,45 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 		$template_override = true;
 	}
 
-	// Bypass custom select if it might be aliasing or selecting data we don't want to work with.
-	if (
-		! empty( $tags['select'] )
-		&& is_string( $tags['select'] )
-		&& (
-			false !== stripos( $tags['select'], 'user_pass' )
-			|| false !== stripos( $tags['select'], 'user_activation_key' )
-			|| false !== stripos( $tags['select'], 'post_password' )
-		)
-	) {
-		$tags['select'] = null;
+	// Map deprecated col onto field before normalizing field tags to strings.
+	if ( ! empty( $tags['col'] ) ) {
+		$tags['field'] = $tags['col'];
+
+		unset( $tags['col'] );
+	}
+
+	// Normalize and restrict field tags so they can only be strings.
+	$field_tags = [
+		'field',
+		'related_field',
+		'link_field',
+	];
+
+	foreach ( $field_tags as $field_tag ) {
+		if ( ! isset( $tags[ $field_tag ] ) || is_string( $tags[ $field_tag ] ) ) {
+			continue;
+		}
+
+		if ( is_array( $tags[ $field_tag ] ) && isset( $tags[ $field_tag ]['name'] ) && is_string( $tags[ $field_tag ]['name'] ) && '' !== $tags[ $field_tag ]['name'] ) {
+			$tags[ $field_tag ] = $tags[ $field_tag ]['name'];
+		} else {
+			$tags[ $field_tag ] = null;
+		}
+
+		if ( ! is_string( $tags[ $field_tag ] ) ) {
+			$tags[ $field_tag ] = null;
+		}
+	}
+
+	// Clear clause tags that reference sensitive columns before fragment checks run.
+	foreach ( [ 'select', 'where', 'orderby', 'having' ] as $sql_clause_tag ) {
+		if (
+			! empty( $tags[ $sql_clause_tag ] )
+			&& is_string( $tags[ $sql_clause_tag ] )
+			&& pods_access_sql_fragment_has_sensitive_column( $tags[ $sql_clause_tag ] )
+		) {
+			$tags[ $sql_clause_tag ] = null;
+		}
 	}
 
 	$tags = apply_filters( 'pods_shortcode', $tags, $content, $original_tags );
@@ -1966,12 +2017,6 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 		}
 	}
 
-	if ( ! empty( $tags['col'] ) ) {
-		$tags['field'] = $tags['col'];
-
-		unset( $tags['col'] );
-	}
-
 	if ( ! empty( $tags['order'] ) ) {
 		$tags['orderby'] = $tags['order'];
 
@@ -1993,6 +2038,8 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 	if ( ! $tags['use_current'] && ! isset( $id ) ) {
 		// id > slug (if both exist)
 		$id = null;
+
+		$id_or_slug_provided = ( ! empty( $tags['id'] ) || ! empty( $tags['slug'] ) );
 
 		$evaluate_tags_args = [
 			'sanitize'        => true,
@@ -2018,6 +2065,16 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 			if ( is_numeric( $id ) ) {
 				$id = absint( $id );
 			}
+		}
+
+		// Only allow scalar item ids/slugs from shortcode attributes.
+		if ( null !== $id && ! pods_is_valid_item_id( $id ) ) {
+			$id = null;
+		}
+
+		// Invalid id/slug was provided; do not fall through to a list find().
+		if ( $id_or_slug_provided && null === $id ) {
+			return '';
 		}
 	}//end if
 
@@ -2074,27 +2131,21 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 			$access_type = $is_singular ? 'edit' : 'add';
 		}
 
-		$is_type_public                   = pods_is_type_public( $info );
 		$can_use_dynamic_features_for_pod = pods_can_use_dynamic_features( $info['pod'] );
 		$can_use_unrestricted             = pods_can_use_dynamic_feature_unrestricted( $info, $is_form ? 'form' : 'display', $access_type );
 
-		if (
-			! $can_use_dynamic_features_for_pod
-			|| ! $is_type_public
-			|| ! $can_use_unrestricted
-		) {
-			if ( ! $is_type_public || ! $can_use_unrestricted ) {
-				// Stop handling the display and return the access notice if they do not have access to the private content type.
-				if ( ! pods_current_user_can_access_object( $info, $access_type, 'shortcode' ) ) {
-					// Stop display and only return the notice.
-					return empty( $tags['field'] ) ? pods_get_access_user_notice( $info ) : '';
-				}
+		// Disallow shortcode if $can_use_dynamic_features_for_pod AND $can_use_unrestricted are NOT both true.
+		if ( ! $can_use_dynamic_features_for_pod || ! $can_use_unrestricted ) {
+			// Stop handling the display and return the access notice if they do not have access.
+			if ( ! pods_current_user_can_access_object( $info, $access_type, 'shortcode' ) ) {
+				// Stop display and only return the notice.
+				return empty( $tags['field'] ) ? pods_get_access_user_notice( $info ) : '';
+			}
 
-				// Show the admin-specific notice that this content may not be visible to others since it is not public.
-				if ( empty( $tags['field'] ) && pods_is_admin() ) {
-					// Include the notice in the display output to let the admin know and continue the display.
-					$return .= pods_get_access_admin_notice( $info );
-				}
+			// Show the admin-specific notice that this content may not be visible to others.
+			if ( empty( $tags['field'] ) && pods_is_admin() ) {
+				// Include the notice in the display output to let the admin know and continue the display.
+				$return .= pods_get_access_admin_notice( $info );
 			}
 		}
 
@@ -2131,11 +2182,11 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 		$is_singular = false;
 	}
 
-	if ( ! $is_singular ) {
-		$params = [
-			'from' => 'dynamic-embed',
-		];
+	$params = [
+		'from' => 'dynamic-embed',
+	];
 
+	if ( ! $is_singular ) {
 		$can_use_dynamic_feature_all_sql_clauses    = pods_can_use_dynamic_feature_sql_clauses( 'all' );
 		$can_use_dynamic_feature_simple_sql_clauses = pods_can_use_dynamic_feature_sql_clauses( 'simple' );
 		$shortcode_allow_evaluate_tags              = pods_shortcode_allow_evaluate_tags();
@@ -2431,7 +2482,13 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 		$link_field = $tags['link_field'] ?? null;
 
 		if ( $tags['template'] || $content ) {
-			$related = $pod->field( $tags['field'], [ 'output' => 'find' ] );
+			$related = $pod->field(
+				$tags['field'],
+				[
+					'output' => 'find',
+					'from' => $params['from'],
+				]
+			);
 
 			if ( $related instanceof Pods && $related->valid() ) {
 				// Content is null by default.
@@ -2439,14 +2496,19 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 
 				if ( null !== $return_output ) {
 					if ( $template_override ) {
-						$return_output = wp_kses_post( $return_output );
+						$return_output = pods_shortcode_sanitize_template_output( $return_output );
 					}
 
 					$return .= $return_output;
 				}
 			}
 		} elseif ( empty( $tags['helper'] ) ) {
-			$return_output = $pod->display( $tags['field'] );
+			$return_output = $pod->display(
+				$tags['field'],
+				[
+					'from' => $params['from'],
+				]
+			);
 
 			if ( null !== $return_output ) {
 				$return .= $return_output;
@@ -2454,7 +2516,16 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 				$return = '';
 			}
 		} else {
-			$return_output = $pod->helper( $tags['helper'], $pod->field( $tags['field'] ), $tags['field'] );
+			$return_output = $pod->helper(
+				$tags['helper'],
+				$pod->field(
+					$tags['field'],
+					[
+						'from' => $params['from'],
+					]
+				),
+				$tags['field']
+			);
 
 			if ( null !== $return_output ) {
 				$return .= $return_output;
@@ -2593,10 +2664,10 @@ function pods_shortcode_run( $tags, $content = null, $blog_is_switched = false, 
 
 	$content = $pod->template( $tags['template'], $content, false, true );
 
-	if ( '' === trim( $content ) && ! empty( $tags['not_found'] ) ) {
-		$content = wp_kses_post( $pod->do_magic_tags( $tags['not_found'] ) );
+	if ( '' === trim( (string) $content ) && ! empty( $tags['not_found'] ) ) {
+		$content = pods_shortcode_sanitize_template_output( $pod->do_magic_tags( $tags['not_found'] ) );
 	} elseif ( $template_override ) {
-		$content = wp_kses_post( $content );
+		$content = pods_shortcode_sanitize_template_output( $content );
 	}
 
 	// phpcs:ignore
@@ -4554,6 +4625,10 @@ function pods_reserved_keywords( $context = null ) {
 		'role',
 		'roles',
 		'allcaps',
+		'capabilities',
+		'wp_capabilities',
+		'user_level',
+		'wp_user_level',
 	];
 
 	// WordPress keywords.

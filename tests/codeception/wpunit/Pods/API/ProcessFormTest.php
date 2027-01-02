@@ -704,6 +704,59 @@ class ProcessFormTest extends Pods_UnitTestCase {
 		$this->assertEquals( $params[ 'pods_field_' . $this->field_conditional_hide ], $pod->field( $this->field_conditional_hide ) );
 	}
 
+	public function test_process_form_restricts_nested_shortcodes_in_post_content() {
+		$user_id = wp_insert_user( [
+			'user_login' => 'testsubscriber_nested_sc',
+			'user_email' => 'testsubscriber_nested_sc@test.local',
+			'user_pass'  => 'hayyyyyy',
+			'role'       => 'subscriber',
+		] );
+
+		$this->assertIsInt( $user_id );
+
+		wp_set_current_user( $user_id );
+
+		/** @var Pods $pod */
+		$pod = pods( $this->pod );
+
+		$this->assertTrue(
+			pods_can_use_dynamic_feature_unrestricted(
+				[
+					'pods' => $pod,
+				],
+				'form',
+				'add'
+			)
+		);
+
+		$params = $this->create_base_form_params( $pod, [
+			'post_content',
+			$this->field,
+		] );
+
+		// Nested brackets unwrap to a live shortcode after a single strip_shortcodes() pass.
+		$params[ 'pods_field_post_content' ]      = 'Hello [[audio src="http://example.com/a.mp3"]] world';
+		$params[ 'pods_field_' . $this->field ] = 'some value for the field: ' . $this->field;
+
+		$id = $this->api->process_form( $params );
+
+		$this->assertIsInt( $id );
+		$this->assertGreaterThan( 0, $id );
+
+		$pod->fetch( $id );
+
+		$content = (string) $pod->field( 'post_content' );
+
+		$this->assertStringNotContainsString( '[audio', $content );
+		$this->assertTrue(
+			false !== strpos( $content, '&#091;' )
+			|| false !== strpos( $content, '&#91;' ),
+			'Expected neutralized shortcode bracket entities in: ' . $content
+		);
+		$this->assertStringContainsString( 'Hello', $content );
+		$this->assertStringContainsString( 'world', $content );
+	}
+
 	public function test_process_form_denies_add_when_restricted_and_user_lacks_caps() {
 		$this->restrict_form_modes( [ 'add', 'edit' ] );
 
@@ -1321,6 +1374,183 @@ class ProcessFormTest extends Pods_UnitTestCase {
 
 		$this->assertEquals( 'keep me', $pod->field( $this->field ) );
 		$this->assertSame( '', (string) $pod->field( $this->field2 ) );
+	}
+
+	/**
+	 * Browsers do not submit unchecked checkboxes, so on edit a Yes/No checkbox field that is in the
+	 * form but missing from the submission was unchecked and must be saved as 0.
+	 *
+	 * @see https://github.com/pods-framework/pods/issues/7699
+	 */
+	public function test_process_form_edit_saves_omitted_boolean_checkbox_as_unchecked() {
+		wp_set_current_user( 1 );
+
+		$fields = [
+			'test_bool_checkbox' => [ 'boolean_format_type' => 'checkbox' ],
+			'test_bool_radio'    => [ 'boolean_format_type' => 'radio' ],
+			'test_bool_readonly' => [ 'boolean_format_type' => 'checkbox', 'read_only' => 1 ],
+		];
+
+		foreach ( $fields as $name => $args ) {
+			$this->api->save_field( array_merge( [
+				'pod_id'   => $this->pod_id,
+				'group_id' => $this->group_id,
+				'name'     => $name,
+				'label'    => $name,
+				'type'     => 'boolean',
+			], $args ) );
+		}
+
+		$this->register_content_types();
+
+		/** @var Pods $pod */
+		$pod = pods( $this->pod );
+
+		$item_id = $this->api->save_pod_item( [
+			'pod'  => $this->pod,
+			'data' => [
+				$this->field         => 'keep me',
+				'test_bool_checkbox' => 1,
+				'test_bool_radio'    => 1,
+				'test_bool_readonly' => 1,
+			],
+		] );
+
+		$pod->fetch( $item_id );
+
+		$params = $this->create_base_form_params( $pod, array_merge( [ $this->field, $this->field2 ], array_keys( $fields ) ) );
+
+		// The user unchecked the checkbox: the browser sends every other field but not that one.
+		$params[ 'pods_field_' . $this->field ] = 'keep me';
+
+		$id = $this->api->process_form( $params );
+
+		$this->assertSame( $item_id, $id );
+
+		$pod->fetch( $item_id );
+
+		$this->assertEquals( 0, (int) $pod->field( 'test_bool_checkbox' ) );
+
+		// Radio/dropdown formats always submit 0 or 1, and read-only fields cannot be changed, so these keep their value.
+		$this->assertEquals( 1, (int) $pod->field( 'test_bool_radio' ) );
+		$this->assertEquals( 1, (int) $pod->field( 'test_bool_readonly' ) );
+		$this->assertEquals( 'keep me', $pod->field( $this->field ) );
+	}
+
+	/**
+	 * Cleared multi-checkbox relationship fields also send no value, so on edit they must clear.
+	 *
+	 * @see https://github.com/pods-framework/pods/issues/7699
+	 */
+	public function test_process_form_edit_clears_omitted_pick_multi_checkbox() {
+		wp_set_current_user( 1 );
+
+		$this->api->save_field( [
+			'pod_id'            => $this->pod_id,
+			'group_id'          => $this->group_id,
+			'name'              => 'test_pick_checkbox',
+			'label'             => 'test_pick_checkbox',
+			'type'              => 'pick',
+			'pick_object'       => 'custom-simple',
+			'pick_custom'       => "red|Red\ngreen|Green\nblue|Blue\n",
+			'pick_format_type'  => 'multi',
+			'pick_format_multi' => 'checkbox',
+		] );
+
+		$this->register_content_types();
+
+		/** @var Pods $pod */
+		$pod = pods( $this->pod );
+
+		$item_id = $this->api->save_pod_item( [
+			'pod'  => $this->pod,
+			'data' => [
+				$this->field         => 'keep me',
+				'test_pick_checkbox' => [ 'red', 'green' ],
+			],
+		] );
+
+		$pod->fetch( $item_id );
+
+		$this->assertEquals( [ 'red', 'green' ], array_values( (array) $pod->raw( 'test_pick_checkbox' ) ) );
+
+		$params = $this->create_base_form_params( $pod, [
+			$this->field,
+			'test_pick_checkbox',
+		] );
+
+		// All checkboxes were unchecked, so the browser sends no pods_field_test_pick_checkbox key.
+		$params[ 'pods_field_' . $this->field ] = 'keep me';
+
+		$id = $this->api->process_form( $params );
+
+		$this->assertSame( $item_id, $id );
+
+		$pod->fetch( $item_id );
+
+		$cleared = $pod->raw( 'test_pick_checkbox' );
+
+		$this->assertTrue( empty( $cleared ), 'Cleared multi-checkbox pick field should save empty.' );
+		$this->assertEquals( 'keep me', $pod->field( $this->field ) );
+	}
+
+	/**
+	 * Cleared file fields also send no value, so on edit they must clear.
+	 *
+	 * @see https://github.com/pods-framework/pods/issues/7699
+	 */
+	public function test_process_form_edit_clears_omitted_file_field() {
+		wp_set_current_user( 1 );
+
+		$this->api->save_field( [
+			'pod_id'           => $this->pod_id,
+			'group_id'         => $this->group_id,
+			'name'             => 'test_file_field',
+			'label'            => 'test_file_field',
+			'type'             => 'file',
+			'file_format_type' => 'multi',
+		] );
+
+		$this->register_content_types();
+
+		$attachment_id = $this->factory()->attachment->create();
+
+		$this->assertIsInt( $attachment_id );
+		$this->assertGreaterThan( 0, $attachment_id );
+
+		/** @var Pods $pod */
+		$pod = pods( $this->pod );
+
+		$item_id = $this->api->save_pod_item( [
+			'pod'  => $this->pod,
+			'data' => [
+				$this->field      => 'keep me',
+				'test_file_field' => $attachment_id,
+			],
+		] );
+
+		$pod->fetch( $item_id );
+
+		$this->assertNotEmpty( $pod->raw( 'test_file_field' ) );
+
+		$params = $this->create_base_form_params( $pod, [
+			$this->field,
+			'test_file_field',
+		] );
+
+		// All files were removed, so the browser sends no pods_field_test_file_field key.
+		$params[ 'pods_field_' . $this->field ] = 'keep me';
+
+		$id = $this->api->process_form( $params );
+
+		$this->assertSame( $item_id, $id );
+
+		$pod->fetch( $item_id );
+
+		$cleared = $pod->raw( 'test_file_field' );
+
+		$this->assertTrue( empty( $cleared ), 'Cleared file field should save empty.' );
+		$this->assertEquals( 'keep me', $pod->field( $this->field ) );
 	}
 
 	public function test_process_form_add_still_initializes_absent_bound_fields() {

@@ -739,7 +739,14 @@ class PodsAdmin {
 		// @codingStandardsIgnoreLine
 		$pod_name = str_replace( [ 'pods-manage-', 'pods-add-new-' ], '', $_GET['page'] );
 
-		$pod = pods_get_instance( $pod_name, pods_v( 'id', 'get', null, true ) );
+		// Only allow scalar item ids from the manage screen request.
+		$item_id = pods_v( 'id', 'get', null, true );
+
+		if ( null !== $item_id && ! pods_is_valid_item_id( $item_id ) ) {
+			$item_id = null;
+		}
+
+		$pod = pods_get_instance( $pod_name, $item_id );
 
 		if ( ! $pod->pod_data->has_fields() ) {
 			pods_message( __( 'This Pod does not have any fields defined.', 'pods' ), 'error' );

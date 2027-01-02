@@ -34,6 +34,8 @@
 .phpstorm.meta.php
 .scrutinizer.yml
 .travis.yml
+.wp-env.json
+.wp-env.override.json
 
 # Other files
 babel.config.js
@@ -55,6 +57,8 @@ phpcs.xml
 phpcs.xml.dist
 phpstan.neon
 phpunit.xml.dist
+playwright.config.ts
+playwright.config.local.example.json
 README.md
 rollup.config.js
 slic.json

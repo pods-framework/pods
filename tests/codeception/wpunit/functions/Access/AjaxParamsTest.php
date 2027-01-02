@@ -127,4 +127,13 @@ class AjaxParamsTest extends Pods_UnitTestCase {
 		$this->assertContains( 'capabilities', $names );
 		$this->assertContains( 'allcaps', $names );
 	}
+
+	public function test_pods_access_is_user_privileged_field_matches_allowlist_and_meta_keys() {
+		$this->assertTrue( pods_access_is_user_privileged_field( 'role' ) );
+		$this->assertTrue( pods_access_is_user_privileged_field( 'capabilities' ) );
+		$this->assertTrue( pods_access_is_user_privileged_field( 'wp_capabilities' ) );
+		$this->assertTrue( pods_access_is_user_privileged_field( 'wp_2_capabilities' ) );
+		$this->assertTrue( pods_access_is_user_privileged_field( 'wp_user_level' ) );
+		$this->assertFalse( pods_access_is_user_privileged_field( 'nickname_extra' ) );
+	}
 }

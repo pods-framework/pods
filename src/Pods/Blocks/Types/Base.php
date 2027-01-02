@@ -117,22 +117,78 @@ abstract class Base extends Blocks_Abstract {
 	 * @since 2.8.0
 	*/
 	public function attributes( $params = [] ) {
+		$allowed_keys = array_keys( $this->default_attributes() );
+
 		// Convert any potential array values for pick/boolean.
 		foreach ( $params as $param => $value ) {
-			if ( is_array( $value ) ) {
-				if ( isset( $value['label'], $value['value'] ) ) {
-					$params[ $param ] = $value['value'];
-				} elseif ( isset( $value[0]['label'], $value[0]['value'] ) ) {
-					$params[ $param ] = array_values( wp_list_pluck( $value, 'value' ) );
-				}
+			if ( ! is_array( $value ) ) {
+				continue;
+			}
+
+			if ( isset( $value['label'], $value['value'] ) ) {
+				$params[ $param ] = $value['value'];
+			} elseif ( isset( $value[0]['label'], $value[0]['value'] ) ) {
+				$params[ $param ] = array_values( wp_list_pluck( $value, 'value' ) );
+			} else {
+				$params[ $param ] = null;
+			}
+
+			// Drop residual arrays that are not scalar after conversion.
+			if ( is_array( $params[ $param ] ) ) {
+				$params[ $param ] = null;
 			}
 		}
 
-		$params['_is_editor_mode'] = $this->in_editor_mode( $params );
-		$params['_is_preview']     = is_preview();
-		$params['_preview_id']     = $params['_is_preview'] ? get_queried_object_id() : null;
+		$filtered = [];
 
-		return parent::attributes( $params );
+		foreach ( $params as $param => $value ) {
+			if ( in_array( $param, $allowed_keys, true ) ) {
+				$filtered[ $param ] = $value;
+			}
+		}
+
+		$filtered['_is_editor_mode'] = $this->in_editor_mode( $params );
+		$filtered['_is_preview']     = is_preview();
+		$filtered['_preview_id']     = $filtered['_is_preview'] ? get_queried_object_id() : null;
+
+		$attributes = parent::attributes( $filtered );
+
+		// Keep only registered attributes plus runtime underscore keys set above.
+		$allowed_underscore_keys = [
+			'_is_editor_mode',
+			'_is_preview',
+			'_preview_id',
+		];
+
+		foreach ( array_keys( $attributes ) as $param ) {
+			if ( in_array( $param, $allowed_keys, true ) || in_array( $param, $allowed_underscore_keys, true ) ) {
+				continue;
+			}
+
+			unset( $attributes[ $param ] );
+		}
+
+		return $attributes;
+	}
+
+	/**
+	 * Resolve the provided post ID for block render, gated by viewability.
+	 *
+	 * @since 3.3.9.6
+	 *
+	 * @param array $attributes The block attributes used.
+	 *
+	 * @return int The provided post ID, or 0 when missing or not viewable.
+	 */
+	public function get_provided_post_id( array $attributes ): int {
+		$provided_post_id = $this->in_editor_mode( $attributes ) ? pods_v( 'post_id', 'get', 0, true ) : get_the_ID();
+		$provided_post_id = absint( pods_v( '_post_id', $attributes, $provided_post_id, true ) );
+
+		if ( $provided_post_id && ! pods_access_can_view_post_id( $provided_post_id ) ) {
+			return 0;
+		}
+
+		return $provided_post_id;
 	}
 
 	/**

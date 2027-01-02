@@ -280,7 +280,7 @@ class Form extends Base {
 		if ( empty( $attributes['name'] ) && $block instanceof WP_Block && ! empty( $block->context['postType'] ) ) {
 			$attributes['name'] = $block->context['postType'];
 
-			if ( isset( $attributes['slug'] ) && '{@post.ID}' === $attributes['slug'] && ! empty( $block->context['postId'] ) ) {
+			if ( isset( $attributes['slug'] ) && '{@post.ID}' === $attributes['slug'] && ! empty( $block->context['postId'] ) && pods_is_valid_item_id( $block->context['postId'] ) ) {
 				$attributes['slug'] = $block->context['postId'];
 			}
 		}

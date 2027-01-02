@@ -1396,8 +1396,8 @@ class PodsField_File extends PodsField {
 					add_filter( 'upload_dir', [ $this, 'filter_upload_dir' ] );
 				}
 
-				// Upload file.
-				$attachment_id = media_handle_upload( 'Filedata', $upload_parent_post_id );
+				// Upload file; keep attachment content empty so file metadata cannot populate it.
+				$attachment_id = media_handle_upload( 'Filedata', $upload_parent_post_id, [ 'post_content' => '' ] );
 
 				// End custom directory.
 				if ( 'wp' !== $upload_dir ) {

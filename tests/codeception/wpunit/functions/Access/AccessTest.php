@@ -600,6 +600,30 @@ class AccessTest extends Pods_UnitTestCase {
 		$this->assertTrue( pods_can_use_dynamic_feature_sql_clauses( 'all' ) );
 	}
 
+	public function test_pods_can_use_dynamic_feature_sql_clauses_defaults_to_disabled() {
+		pods_update_setting( 'dynamic_features_allow_sql_clauses', null );
+		pods_transient_clear( 'pods_dynamic_features_allow_sql_clauses' );
+
+		$previous_first_version = get_option( 'pods_framework_version_first' );
+
+		// Legacy first-install versions no longer flip the default to "simple".
+		update_option( 'pods_framework_version_first', '2.9.0' );
+
+		$this->assertFalse( pods_can_use_dynamic_feature_sql_clauses() );
+		$this->assertFalse( pods_can_use_dynamic_feature_sql_clauses( 'simple' ) );
+
+		$config = pods_access_settings_config();
+		$this->assertSame( '0', $config['dynamic_features_allow_sql_clauses']['default'] );
+
+		if ( false === $previous_first_version ) {
+			delete_option( 'pods_framework_version_first' );
+		} else {
+			update_option( 'pods_framework_version_first', $previous_first_version );
+		}
+
+		pods_transient_clear( 'pods_dynamic_features_allow_sql_clauses' );
+	}
+
 	/*
 	 * pods_access_callback_allowed().
 	 */
@@ -1024,6 +1048,26 @@ class AccessTest extends Pods_UnitTestCase {
 		}
 	}
 
+	public function test_pods_access_sql_fragment_disallow_unsafe_functions_blocks_extraction_helpers() {
+		$blocked = [
+			'CHAR(36,119,112)',
+			'REPEAT("a", 1000000)',
+			'LPAD(user_login, 10, "0")',
+			'RPAD(meta_value, 10, "x")',
+			'REVERSE(post_title)',
+			'ORD(user_pass)',
+			'`CHAR`(36)',
+			'"REPEAT"("a", 5)',
+		];
+
+		foreach ( $blocked as $sql ) {
+			$this->assertFalse(
+				pods_access_sql_fragment_disallow_unsafe_functions( true, $sql ),
+				sprintf( 'Expected "%s" to be disallowed.', $sql )
+			);
+		}
+	}
+
 	public function test_pods_access_sql_fragment_disallow_unsafe_functions_respects_prior_disallow() {
 		// When already disallowed, it stays disallowed regardless of content.
 		$this->assertFalse( pods_access_sql_fragment_disallow_unsafe_functions( false, 'post_title' ) );
@@ -1083,6 +1127,146 @@ class AccessTest extends Pods_UnitTestCase {
 	public function test_pods_access_sql_fragment_disallow_unsafe_tables_allows_normal_tables() {
 		$this->assertTrue( pods_access_sql_fragment_disallow_unsafe_tables( true, 'wp_posts.ID' ) );
 		$this->assertTrue( pods_access_sql_fragment_disallow_unsafe_tables( true, 'post_title' ) );
+	}
+
+	public function test_pods_access_sql_fragment_disallow_sensitive_columns_blocks_relation_paths() {
+		$blocked = [
+			'post_author.user_pass',
+			'post_author.user_activation_key',
+			'post_author.user_email',
+			'post_author.user_login',
+			'post_author.session_tokens',
+			'`post_author`.`user_pass`',
+			'user_pass LIKE CHAR(36)',
+			'post_password = ""',
+			'orderby post_author.user_nicename',
+		];
+
+		foreach ( $blocked as $sql ) {
+			$this->assertFalse(
+				pods_access_sql_fragment_disallow_sensitive_columns( true, $sql ),
+				sprintf( 'Expected "%s" to be disallowed.', $sql )
+			);
+			$this->assertTrue(
+				pods_access_sql_fragment_has_sensitive_column( $sql ),
+				sprintf( 'Expected "%s" to report a sensitive column.', $sql )
+			);
+		}
+	}
+
+	public function test_pods_access_sql_fragment_disallow_sensitive_columns_allows_safe_fields() {
+		$allowed = [
+			'post_title',
+			'post_author.ID',
+			'post_author.display_name',
+			'post_author.user_registered',
+			't.ID = 1',
+			'menu_order ASC',
+		];
+
+		foreach ( $allowed as $sql ) {
+			$this->assertTrue(
+				pods_access_sql_fragment_disallow_sensitive_columns( true, $sql ),
+				sprintf( 'Expected "%s" to be allowed.', $sql )
+			);
+			$this->assertFalse(
+				pods_access_sql_fragment_has_sensitive_column( $sql ),
+				sprintf( 'Expected "%s" to not report a sensitive column.', $sql )
+			);
+		}
+	}
+
+	public function test_pods_access_sql_fragment_has_sensitive_column_ignores_magic_tag_interiors() {
+		/*
+		 * Build magic tags without literal braces so Codeception's test parser
+		 * does not treat them as unmatched block delimiters.
+		 */
+		$user_email_tag = chr( 123 ) . '@user.user_email' . chr( 125 );
+		$user_login_tag = chr( 123 ) . '@user.user_login' . chr( 125 );
+
+		$allowed = [
+			't.book_author_email = "' . $user_email_tag . '"',
+			'meta_value = "' . $user_login_tag . '"',
+		];
+
+		foreach ( $allowed as $sql ) {
+			$this->assertFalse(
+				pods_access_sql_fragment_has_sensitive_column( $sql ),
+				sprintf( 'Expected magic-tag SQL "%s" to not report a sensitive column.', $sql )
+			);
+			$this->assertTrue(
+				pods_access_sql_fragment_disallow_sensitive_columns( true, $sql ),
+				sprintf( 'Expected magic-tag SQL "%s" to remain allowed.', $sql )
+			);
+		}
+	}
+
+	public function test_pods_access_sql_fragment_has_sensitive_column_detects_empty_magic_tag_column_stitching() {
+		/*
+		 * Empty magic tags must not be usable to assemble sensitive column names.
+		 * Build tags without literal braces for the Codeception parser.
+		 */
+		$empty_tag = chr( 123 ) . '@get.missing_empty_tag' . chr( 125 );
+
+		$stitched = [
+			'user_' . $empty_tag . 'email = "1234"',
+			'user' . $empty_tag . '_email = "1234"',
+			'post_author.user_' . $empty_tag . 'email = "x"',
+			'post_author.user_pass' . $empty_tag . ' = 1',
+		];
+
+		foreach ( $stitched as $sql ) {
+			$this->assertTrue(
+				pods_access_sql_fragment_has_sensitive_column( $sql ),
+				sprintf( 'Expected stitched SQL "%s" to report a sensitive column.', $sql )
+			);
+			$this->assertFalse(
+				pods_access_sql_fragment_disallow_sensitive_columns( true, $sql ),
+				sprintf( 'Expected stitched SQL "%s" to be disallowed.', $sql )
+			);
+		}
+	}
+
+	public function test_pods_access_can_display_user_data_allows_self_without_list_users() {
+		$user_id = $this->factory()->user->create( [
+			'role' => 'subscriber',
+		] );
+
+		wp_set_current_user( $user_id );
+
+		$this->assertTrue( pods_access_can_display_user_data( $user_id ) );
+		$this->assertFalse( pods_access_can_display_user_data( 1 ) );
+	}
+
+	public function test_pods_access_bleep_data_keeps_current_user_sensitive_fields_and_bleeps_passwords() {
+		$user_id = $this->factory()->user->create( [
+			'role'       => 'subscriber',
+			'user_email' => 'subscriber-self@example.com',
+			'user_login' => 'subscriber_self_magic',
+		] );
+
+		wp_set_current_user( $user_id );
+
+		$user                      = get_userdata( $user_id );
+		$user->user_activation_key = 'activation-key-value';
+		$placeholder               = pods_access_bleep_placeholder();
+		$bleeped                   = pods_access_bleep_data( $user );
+
+		$this->assertEquals( 'subscriber-self@example.com', $bleeped->user_email );
+		$this->assertEquals( 'subscriber_self_magic', $bleeped->user_login );
+		$this->assertEquals( $placeholder, $bleeped->user_pass );
+		$this->assertEquals( $placeholder, $bleeped->user_activation_key );
+	}
+
+	public function test_pods_access_sql_fragment_disallow_sensitive_columns_respects_prior_disallow() {
+		$this->assertFalse( pods_access_sql_fragment_disallow_sensitive_columns( false, 'post_title' ) );
+	}
+
+	public function test_pods_access_sql_fragment_is_allowed_blocks_sensitive_relation_columns() {
+		$this->assertFalse( pods_access_sql_fragment_is_allowed( 'post_author.user_pass = 1', 'WHERE' ) );
+		$this->assertFalse( pods_access_sql_fragment_is_allowed( 'post_author.user_email', 'ORDER BY' ) );
+		$this->assertTrue( pods_access_sql_fragment_is_allowed( 'post_author.ID = 1', 'WHERE' ) );
+		$this->assertTrue( pods_access_sql_fragment_is_allowed( 'post_author.display_name', 'ORDER BY' ) );
 	}
 
 	public function test_pods_access_sql_fragment_disallow_comments_blocks_comment_markers() {
@@ -1155,56 +1339,321 @@ class AccessTest extends Pods_UnitTestCase {
 		$this->assertFalse( pods_access_sql_fragment_disallow_double_hyphens( true, 'a -- comment' ) );
 	}
 
+	public function test_pods_access_sql_fragment_disallow_non_select_allows_select() {
+		$info = [];
+
+		$this->assertTrue(
+			pods_access_sql_fragment_disallow_non_select( true, 'SELECT id FROM wp_posts', 'FULL SQL', $info )
+		);
+		$this->assertTrue(
+			pods_access_sql_fragment_disallow_non_select( true, 'select id FROM wp_posts', 'FULL SQL', $info )
+		);
+		$this->assertTrue(
+			pods_access_sql_fragment_disallow_non_select( true, "  \tSELECT id FROM wp_posts", 'FULL SQL', $info )
+		);
+		$this->assertTrue(
+			pods_access_sql_fragment_disallow_non_select( true, "\x00SELECT id FROM wp_posts", 'FULL SQL', $info )
+		);
+		$this->assertTrue(
+			pods_access_sql_fragment_disallow_non_select( true, "\xEF\xBB\xBFSELECT id FROM wp_posts", 'FULL SQL', $info )
+		);
+	}
+
+	public function test_pods_access_sql_fragment_disallow_non_select_blocks_non_select() {
+		$info = [];
+
+		$blocked = [
+			'DELETE FROM wp_posts',
+			'INSERT INTO wp_posts VALUES (1)',
+			'UPDATE wp_posts SET post_title = "x"',
+			'DROP TABLE wp_posts',
+			'WITH cte AS (SELECT 1) SELECT 1',
+			'SELECTIVE id FROM wp_posts',
+			"(SELECT id FROM wp_posts)",
+			"\x00DELETE FROM wp_posts",
+			"\xEF\xBB\xBFDELETE FROM wp_posts",
+			"\xE2\x80\x8BDELETE FROM wp_posts",
+		];
+
+		foreach ( $blocked as $sql ) {
+			$this->assertFalse(
+				pods_access_sql_fragment_disallow_non_select( true, $sql, 'FULL SQL', $info ),
+				sprintf( 'Expected "%s" to be disallowed.', $sql )
+			);
+		}
+	}
+
+	public function test_pods_access_sql_fragment_disallow_non_select_skips_non_full_sql_context() {
+		$info = [];
+
+		$this->assertTrue(
+			pods_access_sql_fragment_disallow_non_select( true, 'DELETE FROM wp_posts', 'WHERE', $info )
+		);
+		$this->assertTrue(
+			pods_access_sql_fragment_disallow_non_select( true, 'DELETE FROM wp_posts', 'SELECT', $info )
+		);
+		$this->assertFalse(
+			pods_access_sql_fragment_disallow_non_select( false, 'SELECT id FROM wp_posts', 'FULL SQL', $info )
+		);
+	}
+
 	public function test_pods_access_sql_fragment_disallow_subqueries() {
-		$this->assertTrue( pods_access_sql_fragment_disallow_subqueries( true, 'post_title' ) );
+		$info    = [];
+		$context = 'WHERE';
+
+		$this->assertTrue( pods_access_sql_fragment_disallow_subqueries( true, 'post_title', $context, $info ) );
 		// "select" as part of a larger identifier is not a subquery.
-		$this->assertTrue( pods_access_sql_fragment_disallow_subqueries( true, 'selected_flag = 1' ) );
-		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, 'SELECT id FROM wp_users' ) );
-		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, '(SELECT id FROM wp_users)' ) );
-		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, '(SELECT`id`FROM`wp_users`)' ) );
-		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, "SELECT\x0B id FROM wp_users" ) );
-		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, "SELECT\x0C id FROM wp_users" ) );
-		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, "SELECT\x0D id FROM wp_users" ) );
-		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, "SELECT\x09id FROM wp_users" ) );
-		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, "SELECT\x0Aid FROM wp_users" ) );
-		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, "SELECT\tid FROM wp_users" ) );
-		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, "SELECT\nid FROM wp_users" ) );
-		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, 'select id' ) );
-		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, 'SELECT`id`FROM`wp_users`' ) );
-		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, 'SELECT"id"FROM"wp_users"' ) );
-		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, "SELECT\t`id`FROM`wp_users`" ) );
+		$this->assertTrue( pods_access_sql_fragment_disallow_subqueries( true, 'selected_flag = 1', $context, $info ) );
+		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, 'SELECT id FROM wp_users', $context, $info ) );
+		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, '(SELECT id FROM wp_users)', $context, $info ) );
+		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, '(SELECT`id`FROM`wp_users`)', $context, $info ) );
+		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, "SELECT\x0B id FROM wp_users", $context, $info ) );
+		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, "SELECT\x0C id FROM wp_users", $context, $info ) );
+		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, "SELECT\x0D id FROM wp_users", $context, $info ) );
+		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, "SELECT\x09id FROM wp_users", $context, $info ) );
+		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, "SELECT\x0Aid FROM wp_users", $context, $info ) );
+		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, "SELECT\tid FROM wp_users", $context, $info ) );
+		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, "SELECT\nid FROM wp_users", $context, $info ) );
+		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, 'select id', $context, $info ) );
+		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, 'SELECT`id`FROM`wp_users`', $context, $info ) );
+		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, 'SELECT"id"FROM"wp_users"', $context, $info ) );
+		$this->assertFalse( pods_access_sql_fragment_disallow_subqueries( true, "SELECT\t`id`FROM`wp_users`", $context, $info ) );
+
+		// Full SQL context skips the subquery restriction (handled elsewhere).
+		$this->assertTrue(
+			pods_access_sql_fragment_disallow_subqueries( true, 'SELECT id FROM wp_users', 'FULL SQL', $info )
+		);
 	}
 
-	public function test_pods_access_sql_fragment_disallow_post_status_ignores_non_where_having() {
-		$this->assertTrue( pods_access_sql_fragment_disallow_post_status( true, 'post_status = "draft"', 'SELECT', [], (object) [ 'from' => 'dynamic-embed' ] ) );
-		$this->assertTrue( pods_access_sql_fragment_disallow_post_status( true, 'post_status = "draft"', 'ORDER BY', [], (object) [ 'from' => 'dynamic-embed' ] ) );
-		$this->assertTrue( pods_access_sql_fragment_disallow_post_status( true, '`post_status`="draft"', 'SELECT', [], (object) [ 'from' => 'dynamic-embed' ] ) );
+	/**
+	 * @dataProvider provider_disallow_post_status
+	 *
+	 * @param bool        $expected         Expected allow/deny result.
+	 * @param string      $sql              SQL fragment.
+	 * @param string      $context          Fragment context.
+	 * @param array       $info             Object info passed to the checker.
+	 * @param string      $from             Params `from` value.
+	 * @param string|null $user_role        `anonymous`, `editor`, or null to leave current user.
+	 * @param bool        $register_custom  Whether to register a public custom post status.
+	 */
+	public function test_pods_access_sql_fragment_disallow_post_status(
+		$expected,
+		$sql,
+		$context,
+		array $info,
+		$from,
+		$user_role = null,
+		$register_custom = false
+	) {
+		if ( $register_custom ) {
+			register_post_status( 'pods_pub_custom', [
+				'public'    => true,
+				'protected' => false,
+				'private'   => false,
+				'label'     => 'Pods Public Custom',
+			] );
+		}
+
+		if ( 'anonymous' === $user_role ) {
+			wp_set_current_user( 0 );
+		} elseif ( 'editor' === $user_role ) {
+			wp_set_current_user( $this->factory()->user->create( [ 'role' => 'editor' ] ) );
+		}
+
+		$result = pods_access_sql_fragment_disallow_post_status(
+			true,
+			$sql,
+			$context,
+			$info,
+			(object) [ 'from' => $from ]
+		);
+
+		$this->assertSame( $expected, $result );
 	}
 
-	public function test_pods_access_sql_fragment_disallow_post_status_allows_where_without_post_status() {
-		$this->assertTrue( pods_access_sql_fragment_disallow_post_status( true, 'post_title = "x"', 'WHERE', [], (object) [ 'from' => 'dynamic-embed' ] ) );
-		$this->assertTrue( pods_access_sql_fragment_disallow_post_status( true, '`post_title`="x"', 'WHERE', [], (object) [ 'from' => 'dynamic-embed' ] ) );
-	}
+	public function provider_disallow_post_status() {
+		$post_info = [
+			'object_type' => 'post_type',
+			'object_name' => 'post',
+		];
 
-	public function test_pods_access_sql_fragment_disallow_post_status_blocks_post_status_in_where_for_non_admin() {
-		wp_set_current_user( 0 );
+		$multi_status_sql = "`t`.`post_status` IN ( 'publish', 'private', 'draft', 'pending', 'future' )";
 
-		$this->assertFalse( pods_access_sql_fragment_disallow_post_status( true, 'post_status = "draft"', 'WHERE', [], (object) [ 'from' => 'dynamic-embed' ] ) );
-		$this->assertFalse( pods_access_sql_fragment_disallow_post_status( true, 'post_status = "draft"', 'HAVING', [], (object) [ 'from' => 'dynamic-embed' ] ) );
-		$this->assertFalse( pods_access_sql_fragment_disallow_post_status( true, 'post_status="draft"', 'WHERE', [], (object) [ 'from' => 'dynamic-embed' ] ) );
-		$this->assertFalse( pods_access_sql_fragment_disallow_post_status( true, '`post_status` = "draft"', 'WHERE', [], (object) [ 'from' => 'dynamic-embed' ] ) );
-		$this->assertFalse( pods_access_sql_fragment_disallow_post_status( true, '"post_status" = "draft"', 'WHERE', [], (object) [ 'from' => 'dynamic-embed' ] ) );
-		$this->assertFalse( pods_access_sql_fragment_disallow_post_status( true, '`post_status`="draft"', 'HAVING', [], (object) [ 'from' => 'dynamic-embed' ] ) );
-		$this->assertFalse( pods_access_sql_fragment_disallow_post_status( true, '"post_status"="draft"', 'HAVING', [], (object) [ 'from' => 'dynamic-embed' ] ) );
-	}
-
-	public function test_pods_access_sql_fragment_disallow_post_status_allows_publish_with_backticks_for_non_restricted_params() {
-		wp_set_current_user( 0 );
-
-		$this->assertTrue( pods_access_sql_fragment_disallow_post_status( true, '`post_status` = "publish"', 'WHERE', [], (object) [ 'from' => 'dynamic-embed' ] ) );
-		$this->assertTrue( pods_access_sql_fragment_disallow_post_status( true, 'post_status="publish"', 'WHERE', [], (object) [ 'from' => 'dynamic-embed' ] ) );
-		$this->assertTrue( pods_access_sql_fragment_disallow_post_status( true, '`post_status`="publish"', 'WHERE', [], (object) [ 'from' => 'dynamic-embed' ] ) );
-		$this->assertTrue( pods_access_sql_fragment_disallow_post_status( true, '"post_status"="publish"', 'WHERE', [], (object) [ 'from' => 'dynamic-embed' ] ) );
+		return [
+			'ignores SELECT context with draft'                         => [
+				true,
+				'post_status = "draft"',
+				'SELECT',
+				[],
+				'dynamic-embed',
+			],
+			'ignores ORDER BY context with draft'                       => [
+				true,
+				'post_status = "draft"',
+				'ORDER BY',
+				[],
+				'dynamic-embed',
+			],
+			'ignores SELECT context with backticked draft'              => [
+				true,
+				'`post_status`="draft"',
+				'SELECT',
+				[],
+				'dynamic-embed',
+			],
+			'allows WHERE without post_status'                          => [
+				true,
+				'post_title = "x"',
+				'WHERE',
+				[],
+				'dynamic-embed',
+			],
+			'allows WHERE without post_status with backticks'           => [
+				true,
+				'`post_title`="x"',
+				'WHERE',
+				[],
+				'dynamic-embed',
+			],
+			'blocks draft in WHERE for anonymous'                       => [
+				false,
+				'post_status = "draft"',
+				'WHERE',
+				[],
+				'dynamic-embed',
+				'anonymous',
+			],
+			'blocks draft in HAVING for anonymous'                      => [
+				false,
+				'post_status = "draft"',
+				'HAVING',
+				[],
+				'dynamic-embed',
+				'anonymous',
+			],
+			'blocks compact draft in WHERE for anonymous'               => [
+				false,
+				'post_status="draft"',
+				'WHERE',
+				[],
+				'dynamic-embed',
+				'anonymous',
+			],
+			'blocks backticked draft in WHERE for anonymous'            => [
+				false,
+				'`post_status` = "draft"',
+				'WHERE',
+				[],
+				'dynamic-embed',
+				'anonymous',
+			],
+			'blocks double-quoted draft in WHERE for anonymous'         => [
+				false,
+				'"post_status" = "draft"',
+				'WHERE',
+				[],
+				'dynamic-embed',
+				'anonymous',
+			],
+			'blocks backticked draft in HAVING for anonymous'           => [
+				false,
+				'`post_status`="draft"',
+				'HAVING',
+				[],
+				'dynamic-embed',
+				'anonymous',
+			],
+			'blocks double-quoted draft in HAVING for anonymous'        => [
+				false,
+				'"post_status"="draft"',
+				'HAVING',
+				[],
+				'dynamic-embed',
+				'anonymous',
+			],
+			'allows publish with spaces for anonymous'                  => [
+				true,
+				'`post_status` = "publish"',
+				'WHERE',
+				[],
+				'dynamic-embed',
+				'anonymous',
+			],
+			'allows compact publish for anonymous'                      => [
+				true,
+				'post_status="publish"',
+				'WHERE',
+				[],
+				'dynamic-embed',
+				'anonymous',
+			],
+			'allows backticked compact publish for anonymous'           => [
+				true,
+				'`post_status`="publish"',
+				'WHERE',
+				[],
+				'dynamic-embed',
+				'anonymous',
+			],
+			'allows double-quoted compact publish for anonymous'        => [
+				true,
+				'"post_status"="publish"',
+				'WHERE',
+				[],
+				'dynamic-embed',
+				'anonymous',
+			],
+			'allows publish-only IN list for anonymous'                 => [
+				true,
+				"`t`.`post_status` IN ( 'publish' )",
+				'WHERE',
+				[],
+				'dynamic-embed',
+				'anonymous',
+			],
+			'allows multi-status for editor with object info'           => [
+				true,
+				$multi_status_sql,
+				'WHERE',
+				$post_info,
+				'pick/get_object_data',
+				'editor',
+			],
+			'blocks multi-status without object info'                   => [
+				false,
+				$multi_status_sql,
+				'WHERE',
+				[],
+				'pick/get_object_data',
+				'editor',
+			],
+			'allows custom public status for anonymous with object info' => [
+				true,
+				"`t`.`post_status` = 'pods_pub_custom'",
+				'WHERE',
+				$post_info,
+				'pick/get_object_data',
+				'anonymous',
+				true,
+			],
+			'allows publish and custom public IN for anonymous'         => [
+				true,
+				"`t`.`post_status` IN ( 'publish', 'pods_pub_custom' )",
+				'WHERE',
+				$post_info,
+				'pick/get_object_data',
+				'anonymous',
+				true,
+			],
+			'blocks draft for anonymous even with object info'          => [
+				false,
+				"`t`.`post_status` = 'draft'",
+				'WHERE',
+				$post_info,
+				'pick/get_object_data',
+				'anonymous',
+			],
+		];
 	}
 
 	public function test_pods_access_sql_fragment_is_allowed_allows_simple_clauses() {

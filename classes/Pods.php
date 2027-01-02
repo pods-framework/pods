@@ -496,25 +496,22 @@ class Pods implements Iterator {
 	 */
 	public function display( $name, $single = null ) {
 		$defaults = array(
-			'name'          => $name,
-			'single'        => $single,
+			'name'          => is_string( $name ) ? $name : null,
+			'single'        => is_bool( $single ) ? $single : null,
 			'display'       => true,
 			'serial_params' => null,
+			'from'          => null,
 		);
 
 		if ( is_array( $name ) || is_object( $name ) ) {
-			$defaults['name'] = null;
-
-			$params = (object) array_merge( $defaults, (array) $name );
-		} elseif ( is_array( $single ) || is_object( $single ) ) {
-			$defaults['single'] = null;
-
-			$params = (object) array_merge( $defaults, (array) $single );
-		} else {
-			$params = $defaults;
+			$defaults = array_merge( $defaults, (array) $name );
 		}
 
-		$params = (object) $params;
+		if ( is_array( $single ) || is_object( $single ) ) {
+			$defaults = array_merge( $defaults, (array) $single );
+		}
+
+		$params = (object) $defaults;
 
 		$value = $this->field( $params );
 
@@ -551,22 +548,21 @@ class Pods implements Iterator {
 	 */
 	public function raw( $name, $single = null ) {
 		$defaults = array(
-			'name'   => $name,
-			'single' => $single,
+			'name'   => is_string( $name ) ? $name : null,
+			'single' => is_bool( $single ) ? $single : null,
 			'raw'    => true,
+			'from'   => null,
 		);
 
 		if ( is_array( $name ) || is_object( $name ) ) {
-			$defaults['name'] = null;
-
-			$params = (object) array_merge( $defaults, (array) $name );
-		} elseif ( is_array( $single ) || is_object( $single ) ) {
-			$defaults['single'] = null;
-
-			$params = (object) array_merge( $defaults, (array) $single );
-		} else {
-			$params = (object) $defaults;
+			$defaults = array_merge( $defaults, (array) $name );
 		}
+
+		if ( is_array( $single ) || is_object( $single ) ) {
+			$defaults = array_merge( $defaults, (array) $single );
+		}
+
+		$params = (object) $defaults;
 
 		return $this->field( $params );
 	}
@@ -591,12 +587,12 @@ class Pods implements Iterator {
 	 */
 	public function field( $name, $single = null, $raw = false ) {
 		$defaults = [
-			'name'                         => $name,
+			'name'                         => is_string( $name ) ? $name : null,
 			'orderby'                      => null,
-			'single'                       => $single,
+			'single'                       => is_bool( $single ) ? $single : null,
 			'params'                       => null,
 			'in_form'                      => false,
-			'raw'                          => $raw,
+			'raw'                          => is_bool( $raw ) ? $raw : null,
 			'raw_display'                  => false,
 			'display'                      => false,
 			'display_process_individually' => false,
@@ -606,37 +602,25 @@ class Pods implements Iterator {
 			'deprecated'                   => false,
 			'keyed'                        => false,
 			'bypass_map_field_values'      => false,
+			'from'                         => null,
 			// extra data to send to field handlers.
 			'args'                         => [],
 		];
 
-		if ( is_object( $name ) ) {
-			$name = get_object_vars( $name );
+		if ( is_array( $single ) || is_object( $single ) ) {
+			$defaults = array_merge( $defaults, (array) $single );
 		}
 
-		if ( is_object( $single ) ) {
-			$single = get_object_vars( $single );
+		if ( is_array( $raw ) || is_object( $raw ) ) {
+			$defaults = array_merge( $defaults, (array) $raw );
 		}
 
-		if ( is_object( $raw ) ) {
-			$raw = get_object_vars( $raw );
+		// Handle name last (after single/raw) to prevent 'name' overrides from anywhere else in the code path provided by user.
+		if ( is_array( $name ) || is_object( $name ) ) {
+			$defaults = array_merge( $defaults, (array) $name );
 		}
 
-		if ( is_array( $name ) ) {
-			$defaults['name'] = null;
-
-			$params = (object) array_merge( $defaults, (array) $name );
-		} elseif ( is_array( $single ) ) {
-			$defaults['single'] = null;
-
-			$params = (object) array_merge( $defaults, (array) $single );
-		} elseif ( is_array( $raw ) ) {
-			$defaults['raw'] = false;
-
-			$params = (object) array_merge( $defaults, (array) $raw );
-		} else {
-			$params = (object) $defaults;
-		}//end if
+		$params = (object) $defaults;
 
 		$params->original_output = $params->output;
 
@@ -727,7 +711,7 @@ class Pods implements Iterator {
 				$user_id_for_check = (int) $this->id;
 			}
 
-			if ( ! pods_access_can_display_user_data( $user_id_for_check ) ) {
+			if ( 'dynamic-embed' === $params->from && ! pods_access_can_display_user_data( $user_id_for_check ) ) {
 				return pods_access_bleep_placeholder();
 			}
 		}
@@ -1360,6 +1344,7 @@ class Pods implements Iterator {
 									'search'     => false,
 									'limit'      => - 1,
 									'expires'    => 180,
+									'from'       => ! empty( $params->from ) ? $params->from : null,
 									// @todo This could potentially cause issues if someone changes the data within this time and persistent storage is used.
 								);
 
@@ -1377,14 +1362,21 @@ class Pods implements Iterator {
 								}
 
 								if ( ! empty( $params->params ) && is_array( $params->params ) ) {
-									$where = $sql['where'];
+									$old_where = $sql['where'];
+									$old_from  = $sql['from'];
 
 									// @codingStandardsIgnoreLine.
 									$sql = array_merge( $sql, $params->params );
 
+									// Merge the 'where' parameter if it was set in the original params even if the override is empty.
 									if ( isset( $params->params['where'] ) ) {
 										// @codingStandardsIgnoreLine.
-										$sql['where'] = array_merge( (array) $where, (array) $params->params['where'] );
+										$sql['where'] = array_merge( (array) $old_where, (array) $params->params['where'] );
+									}
+
+									// Retain the 'from' parameter if it was set in the original params even if the override is empty.
+									if ( isset( $params->params['from'] ) ) {
+										$sql['from'] = $old_from;
 									}
 								}
 
@@ -1440,7 +1432,9 @@ class Pods implements Iterator {
 										}
 
 										// Bypass sensitive fields.
-										$item = pods_access_bleep_data( $item );
+										if ( 'dynamic-embed' === $params->from ) {
+											$item = pods_access_bleep_data( $item );
+										}
 
 										// Get Item ID.
 										$item_id = $item->pod_item_id;
@@ -1454,7 +1448,7 @@ class Pods implements Iterator {
 											if ( in_array( $object_type, array( 'post_type', 'media' ), true ) ) {
 												$item = get_post( $item_id );
 
-												if ( ! empty( $item ) ) {
+												if ( 'dynamic-embed' === $params->from && ! empty( $item ) ) {
 													$item = pods_access_bleep_data( $item );
 												}
 											} elseif ( 'taxonomy' === $object_type ) {
@@ -1475,7 +1469,9 @@ class Pods implements Iterator {
 													$item->caps    = $caps;
 													$item->allcaps = $allcaps;
 
-													$item = pods_access_bleep_data( $item );
+													if ( 'dynamic-embed' === $params->from ) {
+														$item = pods_access_bleep_data( $item );
+													}
 												}
 											} elseif ( 'comment' === $object_type ) {
 												$item = get_comment( $item_id );
@@ -1860,6 +1856,14 @@ class Pods implements Iterator {
 			} else {
 				$value = PodsForm::value( $field_data['type'], $value, $params->name, $field_data, $this->pod_data, $this->id() );
 			}//end if
+		} elseif (
+			$params->display
+			&& empty( $field_data )
+			&& ! $params->in_form
+			&& ! $params->raw_display
+		) {
+			// Sanitize meta-fallback display values with no field definition.
+			$value = pods_kses_post( $value );
 		}//end if
 
 		/**
@@ -3626,6 +3630,9 @@ class Pods implements Iterator {
 			$search = sanitize_text_field( pods_v( $pod->search_var, 'get', '' ) );
 		}
 
+		// Neutralize shortcode brackets before reflecting search into HTML.
+		$search = pods_escape_shortcode_brackets( $search );
+
 		ob_start();
 
 		pods_view( PODS_DIR . 'ui/front/filters.php', compact( array_keys( get_defined_vars() ) ) );
@@ -4489,6 +4496,9 @@ class Pods implements Iterator {
 		}
 
 		if ( $value || is_numeric( $value ) ) {
+			// Neutralize shortcode brackets in substituted values.
+			$value = pods_escape_shortcode_brackets( (string) $value );
+
 			return $before . $value . $after;
 		}
 

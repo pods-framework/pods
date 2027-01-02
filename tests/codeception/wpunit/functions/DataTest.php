@@ -1043,7 +1043,59 @@ class DataTest extends Pods_UnitTestCase {
 	}
 
 	public function test_pods_query_arg() {
-		$this->markTestSkipped( 'not yet implemented' );
+		$old_get = isset( $_GET ) ? $_GET : [];
+
+		$_GET = [
+			'search' => '[audio src=x]',
+			'x'      => '//[pods name=x]',
+			'keep'   => 'ok',
+		];
+
+		// With no base URL, carried $_GET values must be encoded.
+		$url = pods_query_arg( [ 'pg' => '2' ] );
+
+		$this->assertStringContainsString( 'pg=2', $url );
+		$this->assertStringContainsString( 'keep=ok', $url );
+		$this->assertStringContainsString( rawurlencode( '[audio src=x]' ), $url );
+		$this->assertStringContainsString( rawurlencode( '//[pods name=x]' ), $url );
+		$this->assertStringNotContainsString( '[audio src=x]', $url );
+		$this->assertStringNotContainsString( '[pods name=x]', $url );
+
+		$escaped = esc_url( $url );
+
+		$this->assertStringNotContainsString( '[audio src=x]', $escaped );
+		$this->assertStringNotContainsString( '[pods name=x]', $escaped );
+
+		// Explicit values on a base URL are encoded too.
+		$explicit = pods_query_arg(
+			[
+				'search' => '[audio src=x]',
+				'x'      => '//[pods name=x]',
+			],
+			null,
+			null,
+			'/page/'
+		);
+
+		$this->assertStringContainsString( rawurlencode( '[audio src=x]' ), $explicit );
+		$this->assertStringContainsString( rawurlencode( '//[pods name=x]' ), $explicit );
+		$this->assertStringNotContainsString( '[audio src=x]', $explicit );
+
+		$_GET = $old_get;
+	}
+
+	public function test_pods_query_arg_encode_values_leaves_removal_markers() {
+		$encoded = pods_query_arg_encode_values( [
+			'keep'   => '[audio]',
+			'nested' => [
+				'a' => '//[pods]',
+			],
+			'remove' => false,
+		] );
+
+		$this->assertSame( rawurlencode( '[audio]' ), $encoded['keep'] );
+		$this->assertSame( rawurlencode( '//[pods]' ), $encoded['nested']['a'] );
+		$this->assertFalse( $encoded['remove'] );
 	}
 
 	public function test_pods_query() {
@@ -1791,6 +1843,75 @@ class DataTest extends Pods_UnitTestCase {
 		$result = 'test1 | test2 | test3';
 
 		$this->assertEquals( $result, pods_serial_comma( $values, $args ) );
+	}
+
+	/**
+	 * pods_serial_comma runs pods_kses_post on scalar and joined array output.
+	 */
+	public function test_pods_serial_comma_applies_kses_post_to_html_values() {
+		$scalar = pods_serial_comma( '<script>alert(1)</script><strong>Safe</strong>' );
+
+		$this->assertSame( '<strong>Safe</strong>', $scalar );
+		$this->assertStringNotContainsString( '<script>', $scalar );
+		$this->assertStringNotContainsString( 'alert(1)', $scalar );
+
+		$array = pods_serial_comma( [
+			'<strong>Safe</strong><script>alert(1)</script>',
+			'item2',
+		] );
+
+		$this->assertSame( '<strong>Safe</strong> and item2', $array );
+		$this->assertStringNotContainsString( '<script>', $array );
+		$this->assertStringNotContainsString( 'alert(1)', $array );
+	}
+
+	/**
+	 * Custom " & " and-separator is restored after wp_kses_post encodes ampersands.
+	 */
+	public function test_pods_serial_comma_restores_and_ampersand_html_entity() {
+		$output = pods_serial_comma( [ 'alpha', 'beta' ], [
+			'and'    => ' & ',
+			'serial' => false,
+		] );
+
+		$this->assertSame( 'alpha & beta', $output );
+		$this->assertStringNotContainsString( '&amp;', $output );
+	}
+
+	/**
+	 * Simple relationship display values are passed through pods_strip_all_tags.
+	 */
+	public function test_pods_serial_comma_strips_tags_for_simple_relationship_values() {
+		$field = [
+			'name'             => 'color',
+			'type'             => 'pick',
+			'pick_object'      => 'custom-simple',
+			'pick_custom'      => "green|<b>Green</b>\nred|<script>alert(1)</script>Red",
+			'pick_format_type' => 'multi',
+		];
+
+		$args = [
+			'field'  => 'color',
+			'fields' => [
+				'color' => $field,
+			],
+		];
+
+		$mapped = pods_serial_comma( [ 'green', 'red' ], $args );
+
+		$this->assertSame( 'Green and Red', $mapped );
+		$this->assertStringNotContainsString( '<b>', $mapped );
+		$this->assertStringNotContainsString( '<script>', $mapped );
+		$this->assertStringNotContainsString( 'alert(1)', $mapped );
+
+		$raw_labels = pods_serial_comma( [
+			'<b>One</b>',
+			'<script>x</script>Two',
+		], $args );
+
+		$this->assertSame( 'One and Two', $raw_labels );
+		$this->assertStringNotContainsString( '<b>', $raw_labels );
+		$this->assertStringNotContainsString( '<script>', $raw_labels );
 	}
 
 	public function test_pods_var_user() {

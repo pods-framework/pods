@@ -258,7 +258,8 @@ function pods_attachment_import( $url, $post_parent = null, $featured = false, $
 		'tmp_name' => $tmp,
 	];
 
-	$attachment_id = media_handle_sideload( $file_array, (int) $post_parent );
+	// Keep attachment content empty so file metadata cannot populate it.
+	$attachment_id = media_handle_sideload( $file_array, (int) $post_parent, null, [ 'post_content' => '' ] );
 
 	if ( is_wp_error( $attachment_id ) ) {
 		wp_delete_file( $tmp );

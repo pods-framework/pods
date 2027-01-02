@@ -196,12 +196,10 @@ class Block extends Pod {
 		}
 
 		// Handle custom context overrides from editor.
-		if (
-			! empty( $_GET['podsContext'] )
-			&& wp_is_json_request()
-			&& did_action( 'rest_api_init' )
-		) {
-			$block_obj->context = array_merge( $block_obj->context, (array) $_GET['podsContext'] );
+		$pods_context = $this->get_allowed_pods_context();
+
+		if ( $pods_context ) {
+			$block_obj->context = array_merge( $block_obj->context, $pods_context );
 		}
 
 		// Render block from callback.
@@ -317,6 +315,49 @@ class Block extends Pod {
 		 * @param string        $template_path The block render template path.
 		 */
 		return apply_filters( 'pods_block_render_html', $render, $attributes, $content, $block_obj, $template_path );
+	}
+
+	/**
+	 * Get allowed podsContext overrides for editor preview requests.
+	 *
+	 * @since 3.3.9.6
+	 *
+	 * @return array Scalar context overrides, or empty when not allowed.
+	 */
+	public function get_allowed_pods_context(): array {
+		if (
+			empty( $_GET['podsContext'] )
+			|| ! wp_is_json_request()
+			|| ! did_action( 'rest_api_init' )
+			|| ! current_user_can( 'edit_posts' )
+		) {
+			return [];
+		}
+
+		$raw_context = (array) wp_unslash( $_GET['podsContext'] );
+
+		// Keep only scalar context values for editor overrides.
+		$context = [];
+
+		foreach ( $raw_context as $key => $value ) {
+			if ( ! is_string( $key ) && ! is_int( $key ) ) {
+				continue;
+			}
+
+			if ( is_int( $value ) || is_string( $value ) ) {
+				$context[ $key ] = $value;
+			}
+		}
+
+		if ( isset( $context['postId'] ) && is_numeric( $context['postId'] ) ) {
+			$post_id = absint( $context['postId'] );
+
+			if ( $post_id && ! current_user_can( 'edit_post', $post_id ) ) {
+				return [];
+			}
+		}
+
+		return $context;
 	}
 
 	/**

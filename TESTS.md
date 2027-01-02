@@ -44,3 +44,56 @@ Now you can run the tests:
 ```
 npm run jest
 ```
+
+## Playwright E2E (real local WordPress)
+
+These tests drive a real WordPress admin/front site (for example `https://test.pods.local`). They create pods, posts, and a page, then tear them down.
+
+1. Install browsers once:
+
+```
+npx playwright install
+```
+
+2. Copy the example config at the repo root and edit it:
+
+```
+cp playwright.config.local.example.json playwright.config.local.json
+```
+
+Defaults use `admin` / `admin` and `https://test.pods.local`. Set `wordpressRoot` to your Local site public path and `activeTheme` to the active theme slug (used for the Pods View block fixture). Playwright itself is configured by root `playwright.config.ts`.
+
+3. Run the suite:
+
+```
+npm run test:e2e
+```
+
+UI mode:
+
+```
+npm run test:e2e:ui
+```
+
+Record selectors against the configured site:
+
+```
+npm run test:e2e:codegen
+```
+
+The suite mutates the live site and then deletes the test page, CPT post, CPT pod, and extended Post pod. Failed runs may leave leftovers; the next run attempts hygiene cleanup first.
+
+### CI / wp-env
+
+GitHub Actions runs the same suite against `@wordpress/env` (see `.github/workflows/tests-e2e.yml`) on compatible PHP/WordPress pairs covering Pods minimums and current latests. Invalid crosses (for example PHP 8.4 on WP 6.3, or PHP 7.2 on current WP) are omitted because WordPress itself does not support them.
+
+Locally you can mirror that flow:
+
+```
+npx wp-env start
+npm run test:e2e:config
+npx playwright install chromium
+npm run test:e2e
+```
+
+`npm run test:e2e:config` writes `playwright.config.local.json` at the repo root using wp-env defaults (`http://localhost:8888`, `admin` / `password`) and discovers `wordpressRoot` / `activeTheme`. Optional overrides: `E2E_BASE_URL`, `E2E_ADMIN_USER`, `E2E_ADMIN_PASSWORD`, `E2E_WORDPRESS_ROOT`, `E2E_ACTIVE_THEME`.

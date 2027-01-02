@@ -5,8 +5,6 @@ if ( ! defined( 'ABSPATH' ) ) {
 	die( '-1' );
 }
 
-use Pods\Static_Cache;
-
 /**
  * @package Pods\Fields
  */
@@ -52,16 +50,23 @@ class PodsField_Link extends PodsField_Website {
 				'default'               => 'normal',
 				'type'                  => 'pick',
 				'data'                  => [
-					'none'              => __( 'No URL format restrictions', 'pods' ),
-					'normal'            => __( 'http://example.com/', 'pods' ),
-					'no-www'            => __( 'http://example.com/ (remove www)', 'pods' ),
-					'force-www'         => __( 'http://www.example.com/ (force www if no sub-domain provided)', 'pods' ),
+					'normal'            => __( 'https://example.com/', 'pods' ),
+					'no-www'            => __( 'https://example.com/ (remove www)', 'pods' ),
+					'force-www'         => __( 'https://www.example.com/ (force www if no sub-domain provided)', 'pods' ),
 					'no-http'           => __( 'example.com', 'pods' ),
 					'no-http-no-www'    => __( 'example.com (force removal of www)', 'pods' ),
 					'no-http-force-www' => __( 'www.example.com (force www if no sub-domain provided)', 'pods' ),
+					'none'              => __( 'No URL format restrictions', 'pods' ),
 				],
 				'pick_format_single'    => 'dropdown',
 				'pick_show_select_text' => 0,
+				'dependency'            => true,
+			],
+			static::$type . '_allow_port'  => [
+				'label'      => __( 'Allow port in URL', 'pods' ),
+				'default'    => apply_filters( 'pods_form_ui_field_link_port', 0, static::$type ),
+				'type'       => 'boolean',
+				'dependency' => true,
 			],
 			static::$type . '_select_existing'   => [
 				'label'      => __( 'Enable Selecting from Existing Links', 'pods' ),
@@ -75,29 +80,10 @@ class PodsField_Link extends PodsField_Website {
 				'type'       => 'boolean',
 				'dependency' => false,
 			],
-			'output_options'                     => [
-				'label'         => __( 'Link Text Output Options', 'pods' ),
-				'type'          => 'boolean_group',
-				'boolean_group' => [
-					static::$type . '_allow_shortcode' => [
-						'label'      => __( 'Allow Shortcodes', 'pods' ),
-						'default'    => 0,
-						'type'       => 'boolean',
-						'dependency' => true,
-					],
-					static::$type . '_allow_html'      => [
-						'label'      => __( 'Allow HTML', 'pods' ),
-						'default'    => 0,
-						'type'       => 'boolean',
-						'dependency' => true,
-					],
-				],
-			],
-			static::$type . '_allowed_html_tags' => [
-				'label'      => __( 'Allowed HTML Tags', 'pods' ),
-				'depends-on' => [ static::$type . '_allow_html' => true ],
-				'default'    => 'strong em a ul ol li b i',
-				'type'       => 'text',
+			static::$type . '_nofollow'    => [
+				'label'   => __( 'Make link "nofollow" to exclude from search engines', 'pods' ),
+				'default' => apply_filters( 'pods_form_ui_field_link_nofollow', 0, static::$type ),
+				'type'    => 'boolean',
 			],
 			static::$type . '_html5'             => [
 				'label'   => __( 'Enable HTML5 Input Field', 'pods' ),
@@ -140,11 +126,29 @@ class PodsField_Link extends PodsField_Website {
 		}
 
 		if ( ! empty( $value['url'] ) ) {
-
 			$link = '<a href="%s"%s>%s</a>';
 
+			$atts = '';
+			$rel  = [];
+
+			if ( 1 === (int) pods_v( static::$type . '_nofollow', $options ) ) {
+				$rel[] = 'nofollow';
+			}
+
+			// Use the normalized per-link target from pre_save().
+			if ( '_blank' === $value['target'] ) {
+				$rel[] = 'noopener';
+				$rel[] = 'noreferrer';
+
+				$atts .= ' target="_blank"';
+			}
+
+			if ( ! empty( $rel ) ) {
+				$atts .= ' rel="' . esc_attr( implode( ' ', $rel ) ) . '"';
+			}
+
 			// Build the URL
-			$url = $this->build_url( wp_parse_url( $value['url'] ) );
+			$url = $this->build_url( wp_parse_url( $value['url'] ), $options );
 
 			// Display URL as text by default. If text provided, use the text input
 			$text = $url;
@@ -153,29 +157,13 @@ class PodsField_Link extends PodsField_Website {
 				$text = $value['text'];
 			}
 
-			$atts = '';
-
-			if ( ! empty( $value['target'] ) || ( ! isset( $value['target'] ) && 1 === (int) pods_v( static::$type . '_new_window', $options ) ) ) {
-				// Possible support for other targets in future
-				$atts .= ' target="' . esc_attr( $value['target'] ) . '" rel="noopener noreferrer"';
-			}
-
-			// Do shortcodes if this is enabled
-			if ( 1 === (int) pods_v( static::$type . '_allow_shortcode', $options ) ) {
-				$text = do_shortcode( $text );
-			}
-
-			// Return the value
-			$value = sprintf( $link, esc_url( $url ), $atts, $text );
-
+			$value = sprintf( $link, esc_url( $url ), $atts, esc_html( $text ) );
 		} elseif ( ! empty( $value['text'] ) ) {
-			// No URL data found (probably database error), return text is this is available
-			$value = $value['text'];
-		}//end if
+			// No URL data found (probably database error), return text if this is available
+			$value = esc_html( $value['text'] );
+		}
 
-		// Return database value or display value if above conditions are met
 		return $value;
-
 	}
 
 	/**
@@ -215,6 +203,22 @@ class PodsField_Link extends PodsField_Website {
 			}
 		} else {
 			$value = $this->pre_save( $value, $id, $name, $options, null, $pod );
+		}
+
+		if ( isset( $options['name'] ) && ! pods_permission( $options ) ) {
+			if ( pods_v_bool( 'read_only_restricted', $options ) ) {
+				$options['readonly'] = true;
+
+				//$field_type = 'text';
+			} else {
+				return;
+			}
+		} elseif ( ! pods_has_permissions( $options ) ) {
+			if ( pods_v_bool( 'read_only', $options ) ) {
+				$options['readonly'] = true;
+
+				//$field_type = 'text';
+			}
 		}
 
 		pods_view( PODS_DIR . 'ui/fields/' . $field_type . '.php', compact( array_keys( get_defined_vars() ) ) );

@@ -384,6 +384,13 @@ class Item_List extends Base {
 			return '';
 		}
 
+		// Only use a post ID the current user can view.
+		$requested_post_id = absint( pods_v( '_post_id', $attributes, 0, true ) );
+
+		if ( $requested_post_id && ! pods_access_can_view_post_id( $requested_post_id ) ) {
+			return '';
+		}
+
 		$attributes = $this->attributes( $attributes );
 		$attributes = array_map( 'pods_trim', $attributes );
 
@@ -411,8 +418,7 @@ class Item_List extends Base {
 			$attributes['name'] = $block->context['postType'];
 		}
 
-		$provided_post_id = $this->in_editor_mode( $attributes ) ? pods_v( 'post_id', 'get', 0, true ) : get_the_ID();
-		$provided_post_id = absint( pods_v( '_post_id', $attributes, $provided_post_id, true ) );
+		$provided_post_id = $this->get_provided_post_id( $attributes );
 
 		if ( empty( $attributes['name'] ) ) {
 			if (
@@ -443,14 +449,15 @@ class Item_List extends Base {
 
 		if ( '' !== $content ) {
 			if ( ! empty( $attributes['content_before'] ) ) {
-				$content = $attributes['content_before'] . $content;
+				$content = wp_kses_post( $attributes['content_before'] ) . $content;
 			}
 
 			if ( ! empty( $attributes['content_after'] ) ) {
-				$content .= $attributes['content_after'];
+				$content .= wp_kses_post( $attributes['content_after'] );
 			}
 		}
 
-		return $content;
+		// Neutralize shortcode-like tags before the_content runs do_shortcode.
+		return pods_escape_shortcodes_in_html( $content );
 	}
 }

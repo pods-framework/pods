@@ -55,3 +55,14 @@ tests/codeception/_support/_generated
 # Tests - local output files
 tests/codeception/_output
 /coverage/
+
+# Playwright E2E - local config, auth, and reports
+/playwright.config.local.json
+tests/e2e/.auth/
+tests/e2e/test-results/
+tests/e2e/playwright-report/
+tests/e2e/blob-report/
+.tmp-e2e-artifacts/
+
+# wp-env CI/local overrides (matrix PHP/WP written by the e2e workflow)
+.wp-env.override.json

@@ -1323,6 +1323,67 @@ class ProcessFormTest extends Pods_UnitTestCase {
 		$this->assertSame( '', (string) $pod->field( $this->field2 ) );
 	}
 
+	/**
+	 * Browsers do not submit unchecked checkboxes, so on edit a Yes/No checkbox field that is in the
+	 * form but missing from the submission was unchecked and must be saved as 0.
+	 *
+	 * @see https://github.com/pods-framework/pods/issues/7699
+	 */
+	public function test_process_form_edit_saves_omitted_boolean_checkbox_as_unchecked() {
+		wp_set_current_user( 1 );
+
+		$fields = [
+			'test_bool_checkbox' => [ 'boolean_format_type' => 'checkbox' ],
+			'test_bool_radio'    => [ 'boolean_format_type' => 'radio' ],
+			'test_bool_readonly' => [ 'boolean_format_type' => 'checkbox', 'read_only' => 1 ],
+		];
+
+		foreach ( $fields as $name => $args ) {
+			$this->api->save_field( array_merge( [
+				'pod_id'   => $this->pod_id,
+				'group_id' => $this->group_id,
+				'name'     => $name,
+				'label'    => $name,
+				'type'     => 'boolean',
+			], $args ) );
+		}
+
+		$this->register_content_types();
+
+		/** @var Pods $pod */
+		$pod = pods( $this->pod );
+
+		$item_id = $this->api->save_pod_item( [
+			'pod'  => $this->pod,
+			'data' => [
+				$this->field         => 'keep me',
+				'test_bool_checkbox' => 1,
+				'test_bool_radio'    => 1,
+				'test_bool_readonly' => 1,
+			],
+		] );
+
+		$pod->fetch( $item_id );
+
+		$params = $this->create_base_form_params( $pod, array_merge( [ $this->field, $this->field2 ], array_keys( $fields ) ) );
+
+		// The user unchecked the checkbox: the browser sends every other field but not that one.
+		$params[ 'pods_field_' . $this->field ] = 'keep me';
+
+		$id = $this->api->process_form( $params );
+
+		$this->assertSame( $item_id, $id );
+
+		$pod->fetch( $item_id );
+
+		$this->assertEquals( 0, (int) $pod->field( 'test_bool_checkbox' ) );
+
+		// Radio/dropdown formats always submit 0 or 1, and read-only fields cannot be changed, so these keep their value.
+		$this->assertEquals( 1, (int) $pod->field( 'test_bool_radio' ) );
+		$this->assertEquals( 1, (int) $pod->field( 'test_bool_readonly' ) );
+		$this->assertEquals( 'keep me', $pod->field( $this->field ) );
+	}
+
 	public function test_process_form_add_still_initializes_absent_bound_fields() {
 		wp_set_current_user( 1 );
 
